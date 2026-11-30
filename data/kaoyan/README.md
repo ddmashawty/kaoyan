@@ -1,6 +1,6 @@
 # 考研（硕士研招）信息种子数据包 · 广东四校泛计算机
 
-这是给 `enterprise-document-intelligence-agent` 仓库用的**第一批考研种子数据**：官方原始文件、人工核对过的结构化结果（`majors.csv`）、机器可读的来源清单（`sources.json`）和文件校验清单（`raw/manifest.csv`）。
+这是 `kaoyan` 仓库的**第一批考研种子数据**，包括官方原始文件、人工核对过的结构化结果（`majors.csv`）、机器可读的来源清单（`sources.json`）和文件校验清单（`raw/manifest.csv`）。
 
 - 采集时间：2026-09-25（北京时间）；打包时间：2026-09-27
 - 放到仓库的位置：**`data/kaoyan/`**（整个目录原样复制，包括隐藏文件 `.gitignore`）

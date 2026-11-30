@@ -154,4 +154,4 @@ python scripts/smoke_kaoyan.py --json docs/baseline_2026-10.json   # 18 条旧�
 
 密钥只放 `.env`，不要提交。常用项见 `.env.example`：`LLM_API_KEY`、`EMBEDDING_BASE_URL`、`KAOYAN_DB`、`OCR_BACKEND`、`VISION_*`、`CRAWL_*`、`CHUNK_SIZE`、`TOP_K`、`MAX_TOOL_CALLS`。
 
-`data/chroma*`、`data/kaoyan.db`、`data/memory.db`、`data/exports`、`data/uploads`、`data/kaoyan/cache`、`data/kaoyan/ocr_cache`、名单类文件和大于 3MB 的文件不入库。
+`data/chroma_kaoyan`、`data/kaoyan.db`、`data/memory.db`、`data/exports`、`data/kaoyan/cache`、`data/kaoyan/ocr_cache`、名单类文件和大于 3MB 的文件不入库。
