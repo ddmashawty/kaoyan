@@ -22,8 +22,7 @@ def rag_search(
 ) -> str:
     """Search the official 考研 documents and return grounded snippets with citations.
 
-    Optional filters: doc_name pins one indexed file (exact match); school (sysu / scut /
-    jnu / scnu or 中大 / 华工 / 暨大 / 华师); year (intake year, e.g. 2027); doc_type
+    Optional filters: doc_name pins one indexed file (exact match); school (registered ID, name or alias); year (intake year, e.g. 2027); doc_type
     (catalog, retest_rules, score_line, tm_catalog, notice, brochure, ...).
     """
     hits = get_store(get_settings()).search(

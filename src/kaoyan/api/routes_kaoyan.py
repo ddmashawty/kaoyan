@@ -52,7 +52,7 @@ def _school_or_404(q: KaoyanQuery, school: str | None) -> None:
 @router.get("/programs", response_model=ProgramSearchResponse)
 def list_programs(
     q: KaoyanQueryDep,
-    school: str | None = Query(None, description="sysu/scut/jnu/scnu 或 中大/华工/暨大/华师"),
+    school: str | None = Query(None, description="学校 ID、校名或简称"),
     college: str | None = Query(None, description="学院名或代码"),
     code: str | None = Query(None, description="专业代码（6 位）或 4 位前缀"),
     name_kw: str | None = None,
@@ -74,8 +74,8 @@ def list_programs(
 
 
 @router.get("/programs/{program_id}", response_model=ProgramDetailResponse)
-def get_program(program_id: str, q: KaoyanQueryDep) -> ProgramDetailResponse:
-    facts = q.program(program_id)
+def get_program(program_id: str, q: KaoyanQueryDep, year: int | None = _YEAR) -> ProgramDetailResponse:
+    facts = q.program(program_id, year)
     if facts is None:
         raise http_error(404, "program_not_found", f"专业不存在: {program_id}")
     return ProgramDetailResponse(**facts)
@@ -84,7 +84,7 @@ def get_program(program_id: str, q: KaoyanQueryDep) -> ProgramDetailResponse:
 @router.get("/score-lines", response_model=ScoreLinesResponse)
 def score_lines(
     q: KaoyanQueryDep,
-    school: str = Query(..., min_length=1, description="必填：sysu/scut/jnu/scnu 或简称"),
+    school: str = Query(..., min_length=1, description="必填：学校 ID、校名或简称"),
     code: str | None = None,
     college: str | None = None,
     year: int | None = Query(None, ge=2000, le=2100),

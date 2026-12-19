@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
+
+from kaoyan.normalize import build_school_aliases, find_schools
+from kaoyan.schools import school_aliases
 
 
 # 考研 intents: extra wording used by official notices, appended to the query.
@@ -22,19 +26,17 @@ _KAOYAN_DOC_TYPES: list[tuple[tuple[str, ...], tuple[str, ...]]] = [
 _PROGRAM_CODE = re.compile(r"(?<![0-9A-Z])(?:\d{6}|\d{4}[A-Z]\d)(?![0-9A-Z])")
 
 
-def infer_school(query: str) -> str | None:
+def infer_school(query: str, *, data_dir: Path | None = None) -> str | None:
     """School id when the query names exactly one school (中大 → sysu)."""
-    from kaoyan.normalize import find_schools
-
-    schools = find_schools(query)
+    schools = find_schools(query, build_school_aliases(extra=school_aliases(data_dir)))
     return schools[0] if len(schools) == 1 else None
 
 
-def _expand_kaoyan(q: str, max_queries: int) -> list[str]:
-    from kaoyan.normalize import DEFAULT_SCHOOL_ALIASES, find_schools
-
+def _expand_kaoyan(q: str, max_queries: int, data_dir: Path | None) -> list[str]:
     out = [q]
-    full = [DEFAULT_SCHOOL_ALIASES[s][0] for s in find_schools(q) if DEFAULT_SCHOOL_ALIASES[s][0] not in q]
+    registry = school_aliases(data_dir)
+    schools = find_schools(q, build_school_aliases(extra=registry))
+    full = [registry[s][0] for s in schools if registry[s][0] not in q]
     if full:
         out.append(f"{q} {' '.join(full)}")
     base = out[-1]
@@ -46,10 +48,10 @@ def _expand_kaoyan(q: str, max_queries: int) -> list[str]:
     return out
 
 
-def expand_queries(query: str, *, max_queries: int = 10) -> list[str]:
+def expand_queries(query: str, *, max_queries: int = 10, data_dir: Path | None = None) -> list[str]:
     """Original query plus the wording official notices use for the same intent."""
     q = (query or "").strip()
-    return _expand_kaoyan(q, max_queries) if q else []
+    return _expand_kaoyan(q, max_queries, data_dir) if q else []
 
 
 def kaoyan_prior(query: str, meta: dict) -> float:

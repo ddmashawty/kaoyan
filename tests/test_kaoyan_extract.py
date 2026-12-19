@@ -472,3 +472,11 @@ def test_real_report_has_no_personal_data(extracted: tuple[KaoyanStore, Extracti
     md = render_markdown(evaluate(store, run, DATA_DIR))
     assert "验收" in md and "通过" in md
     assert not re.search(r"[\u4e00-\u9fff]某|\d{15}", md)
+
+
+def test_unlinked_source_keeps_document_number_and_limitation(extracted):
+    query = KaoyanQuery(extracted[0])
+    source = query.source("sysu-088")
+    assert not source["url"] and source["url_note"]
+    row = query.compare(program_ids=["sysu-765-085400"], year=2025)["rows"][0]
+    assert "sysu-088" in row["doc_id"] and "未记录官方链接" in row["备注"]

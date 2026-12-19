@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from kaoyan.normalize import DEFAULT_SCHOOL_ALIASES
+from kaoyan.normalize import find_schools
 
 PLACEHOLDER_RE = re.compile(r"\[\[(F\d+)\]\]")
 _CODE_RE = re.compile(r"\b\d{6}\b")
@@ -22,13 +22,7 @@ def source_label(source: dict[str, Any] | None) -> str:
 
 
 def schools_mentioned(text: str) -> set[str]:
-    found: set[str] = set()
-    for sid, aliases in DEFAULT_SCHOOL_ALIASES.items():
-        for name in (sid, *aliases):
-            if len(name) >= 2 and name in text:
-                found.add(sid)
-                break
-    return found
+    return set(find_schools(text))
 
 
 def codes_mentioned(text: str) -> list[str]:

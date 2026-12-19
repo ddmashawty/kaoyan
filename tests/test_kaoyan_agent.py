@@ -103,7 +103,8 @@ def test_data_gaps_reach_the_prompt(kaoyan_env) -> None:
 def test_missing_year_note_reaches_model(kaoyan_env) -> None:
     model = kaoyan_env(FakeModel("官方资料中未取得 2027 年人数；2026 目录 210。"))
     r = run_agent("中大 2027 年 085404 招多少人？", persist=False)
-    assert "210" in r["answer"]
+    assert "210" not in r["answer"] and "官方资料中未取得" in r["answer"]
+    assert "210" in r["facts"]["validation"]["stripped"]
     prompt = model.calls[0][1].content
     assert "没有 2027 年" in prompt and "【结构化证据】" in prompt
 
@@ -161,3 +162,28 @@ def test_kaoyan_question_without_db_says_so(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(nodes, "get_chat_model", _no_llm)
     r = run_agent("中大 085404 复试线多少？", persist=False)
     assert r["answer"] == kaoyan_flow.UNAVAILABLE_REPLY and r["intent"]["is_kaoyan"] is True
+
+
+def test_two_school_filter_through_graph_and_citations(kaoyan_env) -> None:
+    kaoyan_env(FakeModel("见工具结果。"))
+    result = run_agent("筛选中大和华工考408的专业", persist=False)
+    assert [step["tool"] for step in result["trace"]] == ["search_programs"]
+    assert result["citations"]
+    assert all(c["doc_id"].startswith(("sysu-", "scut-")) for c in result["citations"])
+
+
+def test_year_scoped_subject_prompt_has_no_cross_year_notes(kaoyan_env) -> None:
+    model = kaoyan_env(FakeModel("官方资料中未取得该年初试科目。"))
+    result = run_agent("中大2025年085404初试科目", persist=False)
+    assert all(step["args"]["year"] == 2025 for step in result["trace"])
+    prompt = model.calls[0][1].content
+    assert "没有 2025 年的初试科目" in prompt
+    assert "目录计划210" not in prompt and "2026复试基本线" not in prompt
+
+
+def test_empty_compare_does_not_turn_into_unconstrained_rag(kaoyan_env) -> None:
+    model = kaoyan_env(FakeModel("不应调用模型"))
+    result = run_agent("对比中大和华工的085499招生计划", persist=False)
+    assert [step["tool"] for step in result["trace"]] == ["compare_programs"]
+    assert "没有符合" in result["answer"]
+    assert not result["citations"] and not model.calls

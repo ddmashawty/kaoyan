@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 from typing import Any
 
 from rank_bm25 import BM25Okapi
@@ -26,12 +27,16 @@ def _chunk_meta(row: dict[str, Any]) -> dict[str, Any]:
     return {k: row[k] for k in CHUNK_META_FIELDS if row.get(k)}
 
 
-def _normalize_filters(school: str | None, year: int | str | None, doc_type: str | None) -> dict[str, Any]:
+def _normalize_filters(
+    school: str | None, year: int | str | None, doc_type: str | None, data_dir: Path
+) -> dict[str, Any]:
     filters: dict[str, Any] = {}
     if school:
-        from kaoyan.normalize import resolve_school
+        from kaoyan.normalize import build_school_aliases, resolve_school
+        from kaoyan.schools import school_aliases
 
-        filters["school"] = resolve_school(school) or school
+        aliases = build_school_aliases(extra=school_aliases(data_dir))
+        filters["school"] = resolve_school(school, aliases) or school
     if year:
         filters["year"] = int(year)
     if doc_type:
@@ -191,9 +196,10 @@ class DocumentStore:
             return []
 
         doc_filter = doc_name
-        school = school or infer_school(query)
-        filters = _normalize_filters(school, year, doc_type)
-        queries = expand_queries(query)
+        data_dir = self.settings.kaoyan_data_path
+        school = school or infer_school(query, data_dir=data_dir)
+        filters = _normalize_filters(school, year, doc_type, data_dir)
+        queries = expand_queries(query, data_dir=data_dir)
         # name-list chunks repeat program codes on every row; a wider pool lets the
         # metadata priors below reach the documents that actually answer the query
         pool = max(k * 8, 60)

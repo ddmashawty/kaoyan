@@ -45,7 +45,7 @@ METHOD_RANK = {"manual_seed": 0, "seed_note_regex": 1, "rule": 2, "ocr": 3, "llm
 NOTES_SOURCE = "majors.csv 人工核对备注"
 ADVISORS_NOTE = (
     "招生目录该方向所列导师，原样照录；目录列出不代表每位导师当年都有该专业（含专硕）名额，"
-    "库里没有导师的评价、主页或联系方式。只有暨大目录带导师列。"
+    "库里没有导师的评价、主页或联系方式。"
 )
 PUBLIC_PLAN_RULE = (
     "统招取值：优先用明确的公开招考 / 学院统考计划 / 学校统考可用计划（逐条标口径）；"
@@ -150,7 +150,8 @@ class KaoyanQuery:
         aliases = build_school_aliases(
             [{"id": s["id"], "name": s["name"], "short_name": s["short_name"]} for s in self.schools.values()]
         )
-        return resolve_school(raw, aliases)
+        sid = resolve_school(raw, aliases)
+        return sid if sid in self.schools else None
 
     def source(self, doc_id: str | None, page: int | None = None) -> dict[str, Any] | None:
         doc = self.docs.get(doc_id or "")
@@ -160,6 +161,8 @@ class KaoyanQuery:
             "doc_id": doc["id"],
             "title": doc["title"],
             "url": doc["page_url"] or doc["attachment_url"],
+            **({"url_note": "未记录官方链接，仅可按文档编号核对"}
+               if not (doc["page_url"] or doc["attachment_url"]) else {}),
             "attachment_url": doc["attachment_url"] if doc["page_url"] else None,
             "page": page,
             "year": doc["intake_year"],
@@ -191,8 +194,10 @@ class KaoyanQuery:
         name = row["college_name"] or ""
         if want == name:
             return True
-        core_q, core_n = want.removesuffix("学院"), name.removesuffix("学院")
-        return bool(core_q and core_q in name) or bool(core_n and core_n in want)
+        core_q = want.removesuffix("学院")
+        if core_q == "网安":
+            core_q = "网络空间安全"
+        return bool(core_q and core_q in name)
 
     def find_programs(
         self,
@@ -204,11 +209,12 @@ class KaoyanQuery:
         degree_type: str | None = None,
         study_mode: str | None = None,
         program_ids: list[str] | None = None,
+        year: int | None = None,
     ) -> list[dict[str, Any]]:
         rows = self.programs
-        if program_ids:
-            wanted = [p.strip() for p in program_ids if p.strip()]
-            return [r for r in rows if r["id"] in wanted]
+        if program_ids is not None:
+            wanted = {p.strip() for p in program_ids if p.strip()}
+            rows = [r for r in rows if r["id"] in wanted]
         if school:
             sid = self.school_id(school)
             rows = [r for r in rows if r["school_id"] == sid]
@@ -223,7 +229,7 @@ class KaoyanQuery:
             rows = [r for r in rows if r["study_mode"] == study_mode.strip()]
         if name_kw:
             kw = _compact(name_kw)
-            rows = [r for r in rows if kw in r["name"] or any(kw in d["name"] for d in self._directions(r["id"]))]
+            rows = [r for r in rows if kw in r["name"] or any(kw in d["name"] for d in self._directions(r["id"], year))]
         return rows
 
     # -- facts ------------------------------------------------------------
@@ -361,9 +367,18 @@ class KaoyanQuery:
         merged = self._merge(rows, ("kind", "year", "value", "is_upper_bound", "pool_scope", "source_doc_id"))
         facts = []
         for r in merged:
+            label = KIND_LABELS.get(r["kind"], r["kind"])
+            if r["kind"] == "tm":
+                definition = r["definition"] or ""
+                if r["is_upper_bound"]:
+                    label = "推免上限"
+                elif "已招推免" in definition:
+                    label = "已招推免人数"
+                elif "目录" in definition:
+                    label = "目录计划推免人数"
             fact = {
                 "kind": r["kind"],
-                "label": KIND_LABELS.get(r["kind"], r["kind"]),
+                "label": label,
                 "year": r["year"],
                 "value": r["value"],
                 "value_text": ("≤" if r["is_upper_bound"] else "") + str(r["value"]),
@@ -388,7 +403,7 @@ class KaoyanQuery:
 
     def score_lines(self, row: dict[str, Any], year: int | None = None) -> list[dict[str, Any]]:
         rows = self.store.query("SELECT * FROM score_lines WHERE program_id = ?", (row["id"],))
-        if not self._no_exam(row["id"]):
+        if not self._no_exam(row["id"], year):
             rows += self.store.query(
                 "SELECT * FROM score_lines WHERE program_id IS NULL AND school_id = ? AND scope = 'school_baseline' "
                 "AND discipline_code = ?",
@@ -425,14 +440,15 @@ class KaoyanQuery:
         lines.sort(key=lambda x: (-x["year"], SCOPE_ORDER.index(x["scope"])))
         return lines
 
-    def _subject_rows(self, program_id: str) -> list[dict[str, Any]]:
-        return self.store.query("SELECT * FROM exam_subjects WHERE program_id = ?", (program_id,))
+    def _subject_rows(self, program_id: str, year: int | None = None) -> list[dict[str, Any]]:
+        rows = self.store.query("SELECT * FROM exam_subjects WHERE program_id = ?", (program_id,))
+        return [r for r in rows if year is None or r["year"] == year]
 
-    def _no_exam(self, program_id: str) -> bool:
-        return any(r["status"] == "no_exam" for r in self._subject_rows(program_id))
+    def _no_exam(self, program_id: str, year: int | None = None) -> bool:
+        return any(r["status"] == "no_exam" for r in self._subject_rows(program_id, year))
 
-    def exam_subjects(self, program_id: str) -> list[dict[str, Any]]:
-        rows = self._merge(self._subject_rows(program_id), ("year", "status", "slot", "code", "source_doc_id"))
+    def exam_subjects(self, program_id: str, year: int | None = None) -> list[dict[str, Any]]:
+        rows = self._merge(self._subject_rows(program_id, year), ("year", "status", "slot", "code", "source_doc_id"))
         groups: dict[tuple[Any, ...], dict[str, Any]] = {}
         for r in sorted(rows, key=lambda x: (x["slot"] or 0)):
             k = (r["year"], r["status"], r["source_doc_id"])
@@ -484,11 +500,12 @@ class KaoyanQuery:
     def latest_subjects(groups: list[dict[str, Any]]) -> dict[str, Any] | None:
         return groups[0] if groups else None
 
-    def _directions(self, program_id: str) -> list[dict[str, Any]]:
-        return self.store.query("SELECT * FROM directions WHERE program_id = ? ORDER BY year DESC, code", (program_id,))
+    def _directions(self, program_id: str, year: int | None = None) -> list[dict[str, Any]]:
+        rows = self.store.query("SELECT * FROM directions WHERE program_id = ? ORDER BY year DESC, code", (program_id,))
+        return [r for r in rows if year is None or r["year"] == year]
 
-    def directions(self, program_id: str) -> list[dict[str, Any]]:
-        merged = self._merge(self._directions(program_id), ("year", "code", "name", "source_doc_id"))
+    def directions(self, program_id: str, year: int | None = None) -> list[dict[str, Any]]:
+        merged = self._merge(self._directions(program_id, year), ("year", "code", "name", "source_doc_id"))
         seen: set[tuple[Any, ...]] = set()
         out = []
         for r in sorted(merged, key=lambda x: (-(x["year"] or 0), x["code"] or "")):
@@ -608,6 +625,7 @@ class KaoyanQuery:
         return explicit or same_year
 
     def program_facts(self, row: dict[str, Any], year: int | None = None) -> dict[str, Any]:
+        # Free-text program notes may include figures from several cycles.
         plans = self.plans(row["id"], year)
         estimates, reasons = self.public_plan(plans)
         for e in estimates:
@@ -628,16 +646,16 @@ class KaoyanQuery:
             "public_plan": estimates,
             "public_plan_unknown": reasons if not estimates else [],
             "score_lines": self.score_lines(row, year),
-            "exam_subjects": self.exam_subjects(row["id"]),
-            "directions": self.directions(row["id"]),
+            "exam_subjects": self.exam_subjects(row["id"], year),
+            "directions": self.directions(row["id"], year),
             "admission_stats": self.admission_stats(row["id"], year),
-            "notes": row["notes"],
-            "notes_source": NOTES_SOURCE if row["notes"] else None,
+            "notes": row["notes"] if year is None else None,
+            "notes_source": NOTES_SOURCE if year is None and row["notes"] else None,
         }
 
-    def program(self, program_id: str) -> dict[str, Any] | None:
+    def program(self, program_id: str, year: int | None = None) -> dict[str, Any] | None:
         rows = self.find_programs(program_ids=[program_id])
-        return self.program_facts(rows[0]) if rows else None
+        return self.program_facts(rows[0], year) if rows else None
 
     @staticmethod
     def compact_facts(facts: dict[str, Any]) -> dict[str, Any]:
@@ -681,9 +699,11 @@ class KaoyanQuery:
         min_public_plan: int | None = None,
         year: int | None = None,
         detail: bool | None = None,
+        program_ids: list[str] | None = None,
     ) -> dict[str, Any]:
         rows = self.find_programs(
-            school=school, college=college, code=code, name_kw=name_kw, degree_type=degree_type, study_mode=study_mode
+            school=school, college=college, code=code, name_kw=name_kw, degree_type=degree_type,
+            study_mode=study_mode, program_ids=program_ids, year=year,
         )
         matches: list[dict[str, Any]] = []
         unknown: list[dict[str, Any]] = []
@@ -752,7 +772,7 @@ class KaoyanQuery:
             "excluded": len(excluded),
             "excluded_programs": excluded,
             "public_plan_rule": PUBLIC_PLAN_RULE if min_public_plan is not None else None,
-            "scope_note": "数据范围：中大 / 华工 / 暨大 / 华师 的泛计算机类 37 个专业（种子包），范围外的专业库中没有记录。",
+            "scope_note": f"当前数据库覆盖 {len(self.schools)} 所学校、{len(self.programs)} 个专业记录。",
         }
 
     def get_score_lines(
@@ -772,12 +792,12 @@ class KaoyanQuery:
             lines = [
                 ln for ln in self.score_lines(row, year) if include_special or not ln["scope"].startswith("special_")
             ]
-            entry = {**self.brief(row), "lines": lines, "notes": row["notes"]}
+            entry = {**self.brief(row), "lines": lines, "notes": row["notes"] if year is None else None}
             if not lines:
                 year_bit = f"{year} 年的" if year is not None else ""
                 entry["unknown"] = (
                     "目录注明仅招收推免生，没有统考复试线"
-                    if self._no_exam(row["id"])
+                    if self._no_exam(row["id"], year)
                     else f"库中没有该专业 {year_bit}复试线（{latest_note}）".replace("  ", " ")
                 )
             programs.append(entry)
@@ -787,20 +807,21 @@ class KaoyanQuery:
         return out
 
     def get_exam_subjects(
-        self, *, school: str | None = None, code: str | None = None, college: str | None = None
+        self, *, school: str | None = None, code: str | None = None, college: str | None = None,
+        year: int | None = None,
     ) -> dict[str, Any]:
         rows = self.find_programs(school=school, college=college, code=code)
         programs = []
         for row in rows:
-            groups = self.exam_subjects(row["id"])
+            groups = self.exam_subjects(row["id"], year)
             entry = {
                 **self.brief(row),
                 "exam_subjects": groups,
-                "directions": self.directions(row["id"]),
-                "notes": row["notes"],
+                "directions": self.directions(row["id"], year),
+                "notes": row["notes"] if year is None else None,
             }
             if not groups:
-                entry["unknown"] = "库中没有初试科目"
+                entry["unknown"] = f"库中没有 {year} 年的初试科目" if year else "库中没有初试科目"
             programs.append(entry)
         out: dict[str, Any] = {"count": len(programs), "programs": programs}
         if not rows:
@@ -895,6 +916,7 @@ class KaoyanQuery:
             else:
                 row["初试科目"] = "未取得"
                 remarks.append(f"初试科目未取得：{grp['unknown_reason'] or '原因未记录'}")
+        remarks.extend(f"{d['doc_id']} 未记录官方链接" for d in docs if not d.get("url"))
         row["来源URL"] = " ; ".join(d["url"] for d in docs if d.get("url"))
         row["doc_id"] = " ; ".join(d["doc_id"] for d in docs)
         row["备注"] = "；".join(dict.fromkeys(remarks)) or ("边界项（非典型计算机类）" if facts["is_boundary"] else "")
