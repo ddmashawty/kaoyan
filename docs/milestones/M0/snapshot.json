@@ -1,0 +1,164 @@
+{
+  "commit": "a0aee86eb6572f1b2bff52a23b8a4ed9ce013166",
+  "tree": "8043b4b25aaa49c1ad90f85fad55243d8ec0c404",
+  "data_tree": "eb52e368fec57cd5a388a186e8f705215f73d06a",
+  "python": "3.12.13",
+  "packages": {
+    "pytest": "9.1.1",
+    "ruff": "0.16.10",
+    "langgraph": "1.2.11",
+    "fastapi": "0.141.1",
+    "starlette": "1.6.0",
+    "anyio": "4.15.0",
+    "rank-bm25": "0.2.2",
+    "pypdf": "6.17.0",
+    "pdfplumber": "0.11.10",
+    "chromadb": "1.5.9"
+  },
+  "sha256": {
+    "data/gold/kaoyan_eval_v2.jsonl": "825fa4cca124776278072224816f9a0c812aa2304007d533ff99d29e34fcccfc",
+    "data/kaoyan/raw/manifest.csv": "2264aaa0b4445e2c6c41da5eb52391919e0038c3f2fb12afe3349e7843a22a73",
+    "data/kaoyan/sources.json": "16b502cfd0217b92abb58ea1997bfd7470a185fae4029b97e40194f2cd7655d7",
+    "data/kaoyan/majors.csv": "25cf12db06d262b7fd33a59ee2bb2483c8d66ce3272e079e6119d7279432446b",
+    "docs/eval/baseline.json": "33b36e1d5da1c7582c9d5b5bc0ce5e149cd545f4da59efaf4f3506858a130a23"
+  },
+  "test_results": {
+    "clean": {
+      "passed": 308,
+      "skipped": 3,
+      "exit": 0
+    },
+    "local_recheck": {
+      "passed": 3,
+      "exit": 0
+    }
+  },
+  "ci_index": {
+    "docs": 63,
+    "chunks": 930
+  },
+  "ci": {
+    "L0": {
+      "rows": 183,
+      "exact": 0.9891,
+      "schools": 0.9945,
+      "codes": 1.0,
+      "year": 1.0,
+      "operation": 1.0,
+      "metrics": 0.9911,
+      "privacy": 1.0
+    },
+    "L1": {
+      "rows": 127,
+      "unscorable": 0,
+      "row_pass": 0.9843,
+      "fact_recall": 0.9919,
+      "source_match": 1.0
+    },
+    "L2": {
+      "rows": 24,
+      "evidence_rows": 20,
+      "skipped": 2,
+      "filtered doc_any@3": 0.8333,
+      "filtered doc_all@3": 0.625,
+      "filtered chunk_any@3": 0.6,
+      "filtered chunk_all@3": 0.3,
+      "filtered doc_any@5": 0.875,
+      "filtered doc_all@5": 0.7083,
+      "filtered chunk_any@5": 0.65,
+      "filtered chunk_all@5": 0.4,
+      "filtered doc_any@10": 0.9583,
+      "filtered doc_all@10": 0.8333,
+      "filtered chunk_any@10": 0.75,
+      "filtered chunk_all@10": 0.6,
+      "unfiltered doc_any@3": 0.8333,
+      "unfiltered doc_all@3": 0.625,
+      "unfiltered chunk_any@3": 0.6,
+      "unfiltered chunk_all@3": 0.3,
+      "unfiltered doc_any@5": 0.875,
+      "unfiltered doc_all@5": 0.7083,
+      "unfiltered chunk_any@5": 0.65,
+      "unfiltered chunk_all@5": 0.35,
+      "unfiltered doc_any@10": 0.9583,
+      "unfiltered doc_all@10": 0.8333,
+      "unfiltered chunk_any@10": 0.75,
+      "unfiltered chunk_all@10": 0.55
+    }
+  },
+  "scoring_sets": {
+    "L0": {
+      "all": {
+        "count": 183,
+        "sha256_sorted_ids_lf_no_trailing_lf": "c641c53080c26650dceb29ce3c1ebef908e1d155aead282887f9a974516904f1"
+      }
+    },
+    "L1": {
+      "pass": {
+        "count": 125,
+        "sha256_sorted_ids_lf_no_trailing_lf": "787259fa85d63df257e321bb91d9320bd45c2d7b75dc708cdf5645e53e4d3b08"
+      },
+      "fail": {
+        "count": 2,
+        "sha256_sorted_ids_lf_no_trailing_lf": "e0485aea064189fa81ed6ecf87b5308d3e91a83aec1b4f73e107a5b91eefe512"
+      }
+    },
+    "L2": {
+      "scored": {
+        "count": 24,
+        "sha256_sorted_ids_lf_no_trailing_lf": "92604c249da90855e27dfec2b767d5f3123bb1d4a0135e14b6aa53b9516afd85"
+      },
+      "skipped": {
+        "count": 2,
+        "sha256_sorted_ids_lf_no_trailing_lf": "82b8a361ba3702cc8890ed027ca5bcb1a5a7127bfd9cf1c42af795832489782d"
+      }
+    }
+  },
+  "test": {
+    "L0": {
+      "rows": 35,
+      "exact": 0.8286,
+      "schools": 1.0,
+      "codes": 1.0,
+      "year": 0.9714,
+      "operation": 0.9143,
+      "metrics": 0.8636,
+      "privacy": 1.0
+    },
+    "L1": {
+      "rows": 22,
+      "unscorable": 0,
+      "row_pass": 1.0,
+      "fact_recall": 1.0,
+      "source_match": 1.0
+    },
+    "L2": {
+      "rows": 10,
+      "evidence_rows": 9,
+      "skipped": 1,
+      "filtered doc_any@3": 0.8,
+      "filtered doc_all@3": 0.7,
+      "filtered chunk_any@3": 0.7778,
+      "filtered chunk_all@3": 0.4444,
+      "filtered doc_any@5": 1.0,
+      "filtered doc_all@5": 0.8,
+      "filtered chunk_any@5": 0.8889,
+      "filtered chunk_all@5": 0.6667,
+      "filtered doc_any@10": 1.0,
+      "filtered doc_all@10": 0.9,
+      "filtered chunk_any@10": 0.8889,
+      "filtered chunk_all@10": 0.6667,
+      "unfiltered doc_any@3": 0.8,
+      "unfiltered doc_all@3": 0.7,
+      "unfiltered chunk_any@3": 0.7778,
+      "unfiltered chunk_all@3": 0.4444,
+      "unfiltered doc_any@5": 0.9,
+      "unfiltered doc_all@5": 0.8,
+      "unfiltered chunk_any@5": 0.8889,
+      "unfiltered chunk_all@5": 0.6667,
+      "unfiltered doc_any@10": 1.0,
+      "unfiltered doc_all@10": 0.8,
+      "unfiltered chunk_any@10": 1.0,
+      "unfiltered chunk_all@10": 0.6667
+    }
+  }
+}
