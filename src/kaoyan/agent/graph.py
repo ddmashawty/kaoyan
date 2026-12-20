@@ -16,6 +16,7 @@ from kaoyan.agent.nodes import (
     reflect_node,
     route_node,
 )
+from kaoyan.agent.research import run_research
 from kaoyan.agent.state import AgentState
 from kaoyan.publication import pin_release
 from kaoyan.memory import TaskRecord, get_session_memory, get_task_store, new_task_id
@@ -24,12 +25,14 @@ from kaoyan.memory import TaskRecord, get_session_memory, get_task_store, new_ta
 def build_graph():
     g = StateGraph(AgentState)
     g.add_node("plan", plan_node)
+    g.add_node("research", run_research)
+    g.add_edge("research", END)
     g.add_node("act", act_node)
     g.add_node("reflect", reflect_node)
     g.add_node("finalize", finalize_node)
 
     g.add_edge(START, "plan")
-    g.add_conditional_edges("plan", route_node, {"act": "act", "finalize": "finalize"})
+    g.add_conditional_edges("plan", route_node, {"act": "act", "research": "research", "finalize": "finalize"})
     g.add_edge("act", "reflect")
     g.add_conditional_edges(
         "reflect", after_reflect, {"act": "act", "finalize": "finalize"}
@@ -80,6 +83,7 @@ def run_agent(
         "session_id": sid,
         "task_id": tid,
         "plan": [],
+        "research_plan": {},
         "route": "",
         "tool_results": [],
         "citations": [],
@@ -124,7 +128,7 @@ def run_agent(
             user_goal=message,
             plan=list(plan),
             answer=answer,
-            citations=list(citations)[:20],
+            citations=list(citations) if final.get("research_plan") else list(citations)[:20],
             trace=list(trace),
             reflection=reflection,
             exports=list(exports),

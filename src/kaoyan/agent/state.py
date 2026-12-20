@@ -11,7 +11,8 @@ class AgentState(TypedDict):
     session_id: str
     task_id: str
     plan: list[str]
-    route: Literal["tools", "direct", ""]
+    research_plan: dict[str, Any]
+    route: Literal["tools", "research", "direct", ""]
     tool_results: list[dict[str, Any]]
     citations: list[dict[str, Any]]
     exports: list[dict[str, Any]]

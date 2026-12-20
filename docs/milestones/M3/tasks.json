@@ -1,0 +1,114 @@
+[
+  {
+    "case": "clarify",
+    "question": "筛选中大085404复试线低于380分、考408且统招超过30人的专业",
+    "pass": true,
+    "ms": 16.15,
+    "tools": [],
+    "sources": []
+  },
+  {
+    "case": "resume",
+    "question": "2026年，按学院线",
+    "pass": true,
+    "ms": 8.28,
+    "tools": [
+      "compare_years"
+    ],
+    "sources": [
+      "sysu-072",
+      "sysu-078"
+    ]
+  },
+  {
+    "case": "candidate_policy",
+    "question": "中大和华工2026年考408且统招超过30人、学院线低于380分的085404专业并分析复试形式",
+    "pass": true,
+    "ms": 251.94,
+    "tools": [
+      "compare_years",
+      "rag_search"
+    ],
+    "sources": [
+      "scut-048",
+      "scut-055",
+      "sysu-072",
+      "sysu-078"
+    ]
+  },
+  {
+    "case": "year_gap",
+    "question": "对比中大085404在2025至2027年学院复试线",
+    "pass": true,
+    "ms": 15.82,
+    "tools": [
+      "compare_years"
+    ],
+    "sources": [
+      "sysu-078",
+      "sysu-097"
+    ]
+  },
+  {
+    "case": "school_line",
+    "question": "华工2026年学校基本线低于320分的085404专业",
+    "pass": true,
+    "ms": 5.03,
+    "tools": [
+      "compare_years"
+    ],
+    "sources": [
+      "scut-040"
+    ]
+  },
+  {
+    "case": "missing_policy",
+    "question": "中大计算机学院2022年复试形式是什么？",
+    "pass": true,
+    "ms": 18.84,
+    "tools": [
+      "rag_search"
+    ],
+    "sources": []
+  },
+  {
+    "case": "unsupported",
+    "question": "清华大学2026年复试政策",
+    "pass": true,
+    "ms": 1.73,
+    "tools": [],
+    "sources": []
+  },
+  {
+    "case": "college",
+    "question": "中大2026年计算机学院复试成绩如何计算？",
+    "pass": true,
+    "ms": 23.05,
+    "tools": [
+      "rag_search"
+    ],
+    "sources": [
+      "sysu-078"
+    ]
+  },
+  {
+    "case": "empty",
+    "question": "筛选中大2026年学院线低于1分的085404，并说明复试政策",
+    "pass": true,
+    "ms": 7.48,
+    "tools": [
+      "compare_years"
+    ],
+    "sources": []
+  },
+  {
+    "case": "lower_bound",
+    "question": "筛选暨大085404在2027年统招超过10人的专业",
+    "pass": true,
+    "ms": 5.71,
+    "tools": [
+      "compare_years"
+    ],
+    "sources": []
+  }
+]

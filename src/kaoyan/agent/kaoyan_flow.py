@@ -345,7 +345,7 @@ def _bind_answer(answer: str, raw: str, fact_map: dict[str, dict[str, Any]]) -> 
     return rendered, {**attr, "unsupported": unsupported}
 
 
-def finalize(state: dict[str, Any], llm: Any) -> tuple[str, dict[str, Any]]:
+def finalize(state: dict[str, Any], llm: Any = None, *, llm_factory: Callable | None = None) -> tuple[str, dict[str, Any]]:
     shown, raw, fact_map = _evidence_blocks(state)
     intent = state.get("intent") or {}
     templated = lookup_template(intent, fact_map)
@@ -357,6 +357,8 @@ def finalize(state: dict[str, Any], llm: Any) -> tuple[str, dict[str, Any]]:
         validation = {**empty, "template": True, "fact_map": {k: v["fact_id"] for k, v in fact_map.items()}}
         return templated, validation
 
+    if llm is None and llm_factory:
+        llm = llm_factory()
     messages = [
         SystemMessage(content=KAOYAN_FINAL_SYSTEM),
         HumanMessage(content=f"用户问题：{state['user_goal']}\n\n{shown}"),

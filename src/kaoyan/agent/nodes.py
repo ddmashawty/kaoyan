@@ -6,7 +6,8 @@ from typing import Any
 from langchain_core.messages import AIMessage, ToolMessage
 
 from kaoyan.agent import kaoyan_flow
-from kaoyan.agent.guardrails import detect_kaoyan_intent, recent_tools
+from kaoyan.agent.guardrails import recent_tools
+from kaoyan.agent.research import make_plan, resolve_turn
 from kaoyan.agent.state import AgentState
 from kaoyan.llm.factory import get_chat_model
 from kaoyan.memory import get_session_memory, load_session_slots
@@ -24,7 +25,8 @@ def _run_tool(
     citations: list[dict[str, Any]],
     exports: list[dict[str, Any]],
     *,
-    tool_call_id: str | None = None) -> None:
+    tool_call_id: str | None = None,
+) -> None:
     tool = tool_map.get(name)
     try:
         output = tool.invoke(args) if tool else f"未知工具: {name}"
@@ -49,10 +51,20 @@ def _run_tool(
 
 def plan_node(state: AgentState) -> dict[str, Any]:
     sid = state.get("session_id") or ""
-    intent = detect_kaoyan_intent(state.get("user_goal") or "", previous=load_session_slots(sid))
+    goal, intent = resolve_turn(state.get("user_goal") or "", load_session_slots(sid))
+    available = bool(intent["is_kaoyan"]) and kaoyan_tools.kaoyan_available()
+    research = make_plan(goal, intent) if available else None
     if sid:
         get_session_memory().set_slots(sid, intent)
-    intent["available"] = bool(intent["is_kaoyan"]) and kaoyan_tools.kaoyan_available()
+    intent["available"] = available
+    if research:
+        return {
+            "plan": research["steps"],
+            "research_plan": research,
+            "route": "research",
+            "intent": intent,
+            "status": "planned",
+        }
     if not intent["available"]:
         return {
             "plan": [],
@@ -72,6 +84,8 @@ def plan_node(state: AgentState) -> dict[str, Any]:
 
 
 def route_node(state: AgentState) -> str:
+    if state.get("route") == "research":
+        return "research"
     if state.get("route") == "direct":
         return "finalize"
     if state.get("iteration", 0) >= effective_max_tool_calls():
@@ -128,7 +142,7 @@ def finalize_node(state: AgentState) -> dict[str, Any]:
     if state.get("route") == "direct":
         answer = kaoyan_flow.direct_reply(state.get("intent") or {})
         return {"final_answer": answer, "status": "done", "messages": [AIMessage(content=answer)]}
-    answer, validation = kaoyan_flow.finalize(dict(state), get_chat_model())
+    answer, validation = kaoyan_flow.finalize(dict(state), llm_factory=get_chat_model)
     exports = state.get("exports") or []
     paths = ", ".join(str(e.get("path")) for e in exports if e.get("path"))
     if paths and "data/exports" not in answer:

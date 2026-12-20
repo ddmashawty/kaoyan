@@ -11,6 +11,7 @@ from rank_bm25 import BM25Okapi
 from kaoyan.config import Settings, get_settings
 from kaoyan.ingest.chunking import CHUNK_META_FIELDS, TextChunk
 from kaoyan.rag.embeddings import Hit, get_remote_embeddings
+from kaoyan.rag.rerank import page_context, rerank_evidence
 from kaoyan.rag.query_expand import expand_queries, infer_school, kaoyan_prior, keyword_boost
 
 
@@ -54,7 +55,8 @@ def _matches(meta: dict[str, Any], doc_name: str | None, filters: dict[str, Any]
 class DocumentStore:
     """The 考研 index: BM25 always; Chroma dense vectors when remote embedding configured."""
 
-    def __init__(self, settings: Settings | None = None):
+    def __init__(self, settings: Settings | None = None, *, embedder: Any = None):
+        self._embedder = embedder
         self.settings = settings or get_settings()
         self.meta_path = self.settings.chroma_path / "chunks.jsonl"
         self.bm25_path = self.settings.chroma_path / "bm25_corpus.json"
@@ -63,6 +65,9 @@ class DocumentStore:
         self._bm25: BM25Okapi | None = None
         self._tokenized: list[list[str]] = []
         self._load()
+
+    def _embeddings(self):
+        return self._embedder if self._embedder is not None else get_remote_embeddings(self.settings)
 
     def _load(self) -> None:
         self._chunks = []
@@ -105,7 +110,7 @@ class DocumentStore:
         if not new_chunks:
             return 0
 
-        embedder = get_remote_embeddings(self.settings)
+        embedder = self._embeddings()
         vectors = None
         if embedder is not None:
             vectors = embedder.embed_documents([c.text for c in new_chunks])
@@ -189,9 +194,15 @@ class DocumentStore:
         school: str | None = None,
         year: int | str | None = None,
         doc_type: str | None = None,
+        backend: str = "auto",
+        rewrite: bool = True,
+        rerank: bool = False,
+        context: bool = False,
     ) -> list[Hit]:
         """Hybrid search. ``school`` / ``year`` / ``doc_type`` filter on chunk metadata;
         a query naming exactly one school is pinned to it."""
+        if backend not in {"auto", "bm25", "dense", "hybrid"}:
+            raise ValueError(f"unknown retrieval backend: {backend}")
         k = top_k or self.settings.top_k
         if not self._chunks:
             return []
@@ -200,21 +211,26 @@ class DocumentStore:
         data_dir = self.settings.kaoyan_data_path
         school = school or infer_school(query, data_dir=data_dir)
         filters = _normalize_filters(school, year, doc_type, data_dir)
-        queries = expand_queries(query, data_dir=data_dir)
+        queries = expand_queries(query, data_dir=data_dir) if rewrite else [query]
         # name-list chunks repeat program codes on every row; a wider pool lets the
         # metadata priors below reach the documents that actually answer the query
         pool = max(k * 8, 60)
         fused: dict[str, dict[str, Any]] = {}
 
-        embedder = get_remote_embeddings(self.settings)
+        embedder = None if backend == "bm25" else self._embeddings()
+        if backend in {"dense", "hybrid"} and embedder is None:
+            raise ValueError(f"{backend} requires a configured embedding service")
+        label = backend if backend != "auto" else ("hybrid" if embedder else "bm25")
         for qi, q in enumerate(queries):
             # Prefer the original query slightly over expansions.
             w = 1.0 if qi == 0 else 0.9
             if embedder is not None:
-                for rank, hit in enumerate(self._search_dense(q, pool, embedder, doc_filter, filters)):
-                    self._rrf_add(fused, hit, w / (60 + rank + 1), backend="hybrid")
-            for rank, hit in enumerate(self._search_bm25(q, pool, doc_filter, filters)):
-                self._rrf_add(fused, hit, w / (60 + rank + 1), backend="hybrid")
+                dense = self._search_dense(q, pool, embedder, doc_filter, filters, strict=backend != "auto")
+                for rank, hit in enumerate(dense):
+                    self._rrf_add(fused, hit, w / (60 + rank + 1), backend=label)
+            if backend != "dense":
+                for rank, hit in enumerate(self._search_bm25(q, pool, doc_filter, filters)):
+                    self._rrf_add(fused, hit, w / (60 + rank + 1), backend=label)
 
         if not fused:
             return []
@@ -223,6 +239,8 @@ class DocumentStore:
             item["score"] += keyword_boost(query, item["hit"].text)
             item["score"] *= kaoyan_prior(query, item["hit"].metadata)
 
+        if rerank:
+            rerank_evidence(query, list(fused.values()))
         ranked = sorted(fused.values(), key=lambda x: x["score"], reverse=True)[:k]
         out: list[Hit] = []
         for item in ranked:
@@ -239,7 +257,7 @@ class DocumentStore:
                     metadata=h.metadata,
                 )
             )
-        return out
+        return page_context(out, self._chunks) if context else out
 
     @staticmethod
     def _rrf_add(
@@ -302,6 +320,7 @@ class DocumentStore:
         embedder: Any,
         doc_name: str | None = None,
         filters: dict[str, Any] | None = None,
+        *, strict: bool = False,
     ) -> list[Hit]:
         import chromadb
         from chromadb.config import Settings as ChromaSettings
@@ -313,7 +332,11 @@ class DocumentStore:
         try:
             collection = client.get_collection(self.settings.collection_name)
         except Exception:  # noqa: BLE001
+            if strict:
+                raise
             return []
+        if strict and collection.count() != self.chunk_count:
+            raise ValueError("incomplete dense index")
         qvec = embedder.embed_query(query)
         kwargs: dict[str, Any] = {
             "query_embeddings": [qvec],
@@ -361,6 +384,8 @@ class DocumentStore:
 
     @property
     def retrieval_backend(self) -> str:
+        if self._embedder is not None:
+            return f"hybrid({type(self._embedder).__name__}+bm25)"
         if self.settings.embedding_enabled:
             return f"hybrid({self.settings.embedding_model}+bm25)"
         return "bm25"

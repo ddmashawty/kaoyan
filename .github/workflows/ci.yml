@@ -24,3 +24,7 @@ jobs:
           python scripts/extract_kaoyan.py --db "$RUNNER_TEMP/kaoyan.db" > /dev/null
       - name: Eval L0-L2 against baseline
         run: python scripts/eval_kaoyan.py --layers L0,L1,L2 --db "$RUNNER_TEMP/kaoyan.db" --build-index "$RUNNER_TEMP/kaoyan_bm25" --baseline docs/eval/m1.json --max-drop 0.02
+      - name: Check M3 policy reranking on the same BM25 index
+        run: python scripts/eval_m3.py --index "$RUNNER_TEMP/kaoyan_bm25" --out "$RUNNER_TEMP/m3.json" --check
+      - name: Check M3 offline graph tasks
+        run: python scripts/eval_m3_tasks.py --db "$RUNNER_TEMP/kaoyan.db" --index "$RUNNER_TEMP/kaoyan_bm25" --out "$RUNNER_TEMP/m3-tasks.json"

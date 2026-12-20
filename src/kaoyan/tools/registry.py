@@ -33,6 +33,7 @@ def rag_search(
         school=school or None,
         year=year or None,
         doc_type=doc_type or None,
+        rerank=True,
     )
     if not hits:
         return "未检索到相关内容。请确认已运行 scripts/ingest_kaoyan.py，或换一种问法。"
