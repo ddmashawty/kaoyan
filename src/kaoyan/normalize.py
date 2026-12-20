@@ -4,16 +4,11 @@ import re
 from dataclasses import dataclass
 from typing import Iterable, Mapping, Sequence
 
+from kaoyan.schools import DEFAULT_SCHOOL_ALIASES as DEFAULT_SCHOOL_ALIASES
+from kaoyan.schools import school_aliases
+
 PROGRAM_CODE_RE = re.compile(r"^\d{4}[0-9A-Z]{2}$")
 SAME_AS_ABOVE = {"同上", "同 上", "〃"}
-
-# Static aliases on top of the name / short name / id taken from sources.json.
-DEFAULT_SCHOOL_ALIASES: dict[str, tuple[str, ...]] = {
-    "sysu": ("中山大学", "中大", "中山", "SYSU"),
-    "scut": ("华南理工大学", "华工", "华南理工", "SCUT"),
-    "jnu": ("暨南大学", "暨大", "暨南", "JNU"),
-    "scnu": ("华南师范大学", "华师", "华南师范", "华南师大", "SCNU"),
-}
 
 _CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩"
 _UPPER_BOUND_CHARS = ("≤", "<=", "＜=", "不超过")
@@ -200,7 +195,7 @@ def build_school_aliases(
 ) -> dict[str, str]:
     """alias (lower-cased) → school id, from sources.json schools[] plus static extras."""
     mapping: dict[str, str] = {}
-    for sid, aliases in (extra if extra is not None else DEFAULT_SCHOOL_ALIASES).items():
+    for sid, aliases in (extra if extra is not None else school_aliases()).items():
         mapping[sid.lower()] = sid
         for a in aliases:
             mapping[str(a).lower()] = sid
@@ -209,6 +204,9 @@ def build_school_aliases(
         if not sid:
             continue
         mapping[sid.lower()] = sid
+        for alias in s.get("aliases") or []:
+            if name := str(alias).strip().lower():
+                mapping[name] = sid
         for key in ("name", "short", "short_name"):
             val = s.get(key)
             if val:
@@ -220,7 +218,7 @@ def resolve_school(text: str | None, aliases: Mapping[str, str] | None = None) -
     raw = clean(text).lower()
     if not raw:
         return None
-    table = aliases or build_school_aliases()
+    table = aliases if aliases is not None else build_school_aliases()
     if raw in table:
         return table[raw]
     return None
@@ -229,17 +227,19 @@ def resolve_school(text: str | None, aliases: Mapping[str, str] | None = None) -
 def find_schools(text: str | None, aliases: Mapping[str, str] | None = None) -> list[str]:
     """All schools mentioned in free text, longest alias first, in order of appearance."""
     raw = clean(text).lower()
-    table = aliases or build_school_aliases()
+    table = aliases if aliases is not None else build_school_aliases()
     hits: list[tuple[int, str]] = []
     taken: list[tuple[int, int]] = []
     for alias in sorted(table, key=len, reverse=True):
+        if not alias:
+            continue
         start = raw.find(alias)
         while start != -1:
             end = start + len(alias)
             ascii_alias = alias.isascii()
             boundary_ok = not ascii_alias or (
-                (start == 0 or not raw[start - 1].isalnum())
-                and (end == len(raw) or not raw[end].isalnum())
+                (start == 0 or not (raw[start - 1].isascii() and raw[start - 1].isalnum()))
+                and (end == len(raw) or not (raw[end].isascii() and raw[end].isalnum()))
             )
             overlaps = any(s < end and start < e for s, e in taken)
             if boundary_ok and not overlaps:

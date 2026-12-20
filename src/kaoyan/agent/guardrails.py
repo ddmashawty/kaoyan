@@ -3,6 +3,9 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from kaoyan.normalize import build_school_aliases, find_schools
+from kaoyan.schools import CS_DISCIPLINE_POOLS, FOUR_SCHOOLS
+
 
 EXPORT_HINTS = ("导出", "excel", "Excel", "xlsx", "markdown", "Markdown", "报告文件", "落盘")
 EXCEL_HINTS = ("excel", "xlsx", "Excel", "电子表格")
@@ -58,14 +61,14 @@ _PRIVACY_RE = re.compile(
     r"|叫[\u4e00-\u9fff]{2,4}的考生|同学.{0,40}他"
 )
 _COMPARE_TWO_RE = re.compile(r"各(?!占)|哪个.{0,12}(?:好考|更好|招得)|能直接比")
-FOUR_SCHOOLS = ("sysu", "scut", "jnu", "scnu")
 _THRESHOLD_RE = re.compile(
     r"(统招|统考|公开招考)[^0-9]{0,6}?(>=|≥|>|＞|大于等于|大于|超过|多于|不少于|至少)\s*(\d+)"
 )
 _SKIP_SUBJECT_RE = re.compile(r"不(?:用|需要)?考\s*(\d{3}|数学[一二]?|英语[一二]?|政治|日语|俄语)")
 _SUBJECT_CODES = {"数学一": "301", "数学二": "302", "英语一": "201", "英语二": "204"}
 _NAME_KW_RE = re.compile(r"有没有([\u4e00-\u9fffA-Za-z]{2,12}?)(?:学硕|专硕|专业|方向|学位|[（(？?，,]|$)")
-_COLLEGE_PREFIX_STRIP = "的在查看问请帮我"
+_COLLEGE_PREFIX_STRIP = "的在查看问请帮我和与及"
+_GENERIC_COLLEGE_RE = re.compile(r"(?:哪(?:些|个|一?所|几[个所]?)?|几[个所]?|[一二两三四五六七八九十多各每这那]个|多少[个所]?|所有)学院$")
 
 
 _STRUCTURED_KINDS = {"score_line", "plan", "subjects", "compare", "filter"}
@@ -103,21 +106,11 @@ def _infer_major_codes(text: str, schools: list[str], kinds: list[str]) -> tuple
         add("085405")
     prefixes: list[str] = []
     if "计算机科学与技术学硕" in text:
-        if schools == ["jnu"]:
-            prefixes.append("0812")
+        if len(schools) == 1 and schools[0] in CS_DISCIPLINE_POOLS:
+            prefixes.append(CS_DISCIPLINE_POOLS[schools[0]])
         else:
             add("081200")
     return found, prefixes
-
-
-def _strip_school_aliases(text: str) -> str:
-    from kaoyan.normalize import DEFAULT_SCHOOL_ALIASES
-
-    out = text
-    for names in DEFAULT_SCHOOL_ALIASES.values():
-        for alias in sorted(names, key=len, reverse=True):
-            out = out.replace(alias, " ")
-    return out
 
 
 _INHERIT_KINDS = ("score_line", "plan", "subjects")
@@ -167,21 +160,46 @@ def detect_kaoyan_turns(turns: list[str]) -> dict[str, Any]:
     return intent or detect_kaoyan_intent("")
 
 
+def _school_code_pairs(text: str, aliases: dict[str, str]) -> list[tuple[str, str]]:
+    """Preserve explicit bindings in 'A 085404 和 B 085405', never zip two unrelated lists."""
+    pairs = []
+    for part in re.split(r"和|与|、|，|,|以及|相比|对比|比较|vs", text, flags=re.I):
+        schools = find_schools(part, aliases)
+        codes = PROGRAM_CODE_RE.findall(part)
+        if not schools and not codes:
+            continue
+        if len(schools) != 1 or len(codes) != 1:
+            return []
+        pairs.append((schools[0], codes[0]))
+    return pairs if len(pairs) > 1 else []
+
+
 def detect_kaoyan_intent(goal: str, previous: dict[str, Any] | None = None) -> dict[str, Any]:
     """Rule-based 考研 intent: schools, program codes, colleges, year, question kinds, filters."""
-    from kaoyan.normalize import find_schools
-
     text = goal or ""
-    schools = find_schools(text)
+    aliases = build_school_aliases()
+    schools = find_schools(text, aliases)
     if "四校" in text:
         schools = list(dict.fromkeys([*schools, *FOUR_SCHOOLS]))
     codes = list(dict.fromkeys(PROGRAM_CODE_RE.findall(text)))
     masked = PROGRAM_CODE_RE.sub(" ", text)
     prefixes = [p for p in dict.fromkeys(DISCIPLINE_RE.findall(masked)) if not YEAR_RE.fullmatch(p)]
+    pairs = _school_code_pairs(text, aliases) if len(schools) > 1 and len(codes) > 1 and not prefixes else []
     colleges = []
-    for m in COLLEGE_RE.finditer(_strip_school_aliases(text)):
+    # In “X学院…和Y大学比”, an unregistered left side cannot qualify Y's programs.
+    sides = re.split(r"(?:和|与|跟|同)", text, maxsplit=1)
+    outside = None
+    if (len(sides) == 2 and "学院" in sides[0] and not find_schools(sides[0], aliases)
+            and find_schools(sides[1], aliases) and "比" in sides[1]):
+        outside, college_text = sides
+    else:
+        college_text = text
+    college_text = college_text.lower()
+    for alias in sorted(aliases, key=len, reverse=True):
+        college_text = college_text.replace(alias, " ")
+    for m in COLLEGE_RE.finditer(college_text):
         name = m.group(1).lstrip(_COLLEGE_PREFIX_STRIP)
-        if len(name) > 2:
+        if len(name) > 2 and not _GENERIC_COLLEGE_RE.search(name):
             colleges.append(name)
     years = [int(y) for y in YEAR_RE.findall(text)]
     is_kaoyan = bool(schools or codes or any(k in text for k in KAOYAN_STRONG_HINTS) or "四校" in text)
@@ -211,6 +229,8 @@ def detect_kaoyan_intent(goal: str, previous: dict[str, Any] | None = None) -> d
         kinds.append("privacy")
     if wants_export(text):
         kinds.append("export")
+        if "filter" not in kinds and (re.search(r"考\s*408(?!\d)", text) or _SKIP_SUBJECT_RE.search(text)):
+            kinds.append("filter")
     if not kinds:
         kinds.append("narrative")
 
@@ -221,7 +241,7 @@ def detect_kaoyan_intent(goal: str, previous: dict[str, Any] | None = None) -> d
             filters["is_408"] = False
         elif skip:
             filters["exclude_subject"] = _SUBJECT_CODES.get(skip.group(1), skip.group(1))
-        elif "408" in text:
+        elif re.search(r"(?<!\d)408(?!\d)", text):
             filters["is_408"] = True
         if "非全日制" in text or "非全" in text:
             filters["study_mode"] = "非全日制"
@@ -250,8 +270,10 @@ def detect_kaoyan_intent(goal: str, previous: dict[str, Any] | None = None) -> d
             "is_kaoyan": is_kaoyan,
             "schools": schools,
             "codes": codes,
+            **({"school_code_pairs": pairs} if pairs else {}),
             "prefixes": prefixes,
             "colleges": colleges,
+            **({"unresolved_target": outside} if outside else {}),
             "year": years[0] if len(years) == 1 else None,
             "kinds": kinds,
             "numeric": numeric,

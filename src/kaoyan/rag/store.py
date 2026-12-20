@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
+from threading import Lock
 from typing import Any
 
 from rank_bm25 import BM25Okapi
@@ -26,12 +28,16 @@ def _chunk_meta(row: dict[str, Any]) -> dict[str, Any]:
     return {k: row[k] for k in CHUNK_META_FIELDS if row.get(k)}
 
 
-def _normalize_filters(school: str | None, year: int | str | None, doc_type: str | None) -> dict[str, Any]:
+def _normalize_filters(
+    school: str | None, year: int | str | None, doc_type: str | None, data_dir: Path
+) -> dict[str, Any]:
     filters: dict[str, Any] = {}
     if school:
-        from kaoyan.normalize import resolve_school
+        from kaoyan.normalize import build_school_aliases, resolve_school
+        from kaoyan.schools import school_aliases
 
-        filters["school"] = resolve_school(school) or school
+        aliases = build_school_aliases(extra=school_aliases(data_dir))
+        filters["school"] = resolve_school(school, aliases) or school
     if year:
         filters["year"] = int(year)
     if doc_type:
@@ -191,9 +197,10 @@ class DocumentStore:
             return []
 
         doc_filter = doc_name
-        school = school or infer_school(query)
-        filters = _normalize_filters(school, year, doc_type)
-        queries = expand_queries(query)
+        data_dir = self.settings.kaoyan_data_path
+        school = school or infer_school(query, data_dir=data_dir)
+        filters = _normalize_filters(school, year, doc_type, data_dir)
+        queries = expand_queries(query, data_dir=data_dir)
         # name-list chunks repeat program codes on every row; a wider pool lets the
         # metadata priors below reach the documents that actually answer the query
         pool = max(k * 8, 60)
@@ -359,17 +366,25 @@ class DocumentStore:
         return "bm25"
 
 
-_stores: dict[tuple[str, str], DocumentStore] = {}
+_stores: dict[tuple[str, ...], DocumentStore] = {}
+_store_lock = Lock()
 
 
 def get_store(settings: Settings | None = None) -> DocumentStore:
-    """Cached store per (chroma dir, collection)."""
-    s = settings or get_settings()
-    key = (str(s.chroma_path), s.collection_name)
-    if key not in _stores:
-        _stores[key] = DocumentStore(s)
-    return _stores[key]
+    """Pin the resolved revision even if a serving symlink changes mid-request."""
+    from kaoyan.publication import published_settings
+
+    s = settings or published_settings()
+    directory = str(s.chroma_path.resolve())
+    key = (directory, s.collection_name, str(s.kaoyan_data_path), s.embedding_model, s.embedding_base_url)
+    with _store_lock:
+        if key not in _stores:
+            if len(_stores) >= 8:
+                _stores.pop(next(iter(_stores)))
+            _stores[key] = DocumentStore(s.model_copy(update={"kaoyan_chroma_dir": directory}))
+        return _stores[key]
 
 
 def reset_store() -> None:
-    _stores.clear()
+    with _store_lock:
+        _stores.clear()

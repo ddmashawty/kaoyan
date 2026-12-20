@@ -8,7 +8,7 @@ git-tracked source files (what CI has), --index reuses an existing one. No layer
 calls an LLM; the hybrid backend calls the embedding model.
 
     python scripts/eval_kaoyan.py --layers L0,L1 --out docs/eval
-    python scripts/eval_kaoyan.py --baseline docs/eval/baseline.json --max-drop 0.02
+    python scripts/eval_kaoyan.py --layers L0,L1,L2 --build-index /tmp/kaoyan_bm25 --baseline docs/eval/m1.json
     python scripts/eval_kaoyan.py --layers L2 --build-index /tmp/kaoyan_bm25
     python scripts/eval_kaoyan.py --layers L2 --index data/chroma_kaoyan --backends bm25,hybrid
 """
@@ -86,6 +86,17 @@ def open_index(settings, index_dir: str, backend: str):
     return (lambda q, school, k: store.search(q, top_k=k, school=school)), indexed
 
 
+def load_baseline(path: Path) -> dict:
+    baseline = json.loads(path.read_text(encoding="utf-8"))
+    # M0 predates embedded manifests. Its companion file is required for CI.
+    if "samples" not in baseline and path.resolve() == ROOT / "docs/eval/baseline.json":
+        manifest = path.with_suffix(".samples.json")
+        baseline["samples"] = json.loads(manifest.read_text(encoding="utf-8"))
+        if not baseline["samples"]:
+            raise ValueError(f"empty sample manifest: {manifest}")
+    return baseline
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--gold", default=str(GOLD))
@@ -120,6 +131,7 @@ def main() -> int:
         render_markdown,
         run_l0,
         run_l1,
+        sample_manifest,
     )
 
     layers = [x.strip().upper() for x in args.layers.split(",") if x.strip()]
@@ -163,6 +175,7 @@ def main() -> int:
             report["layers"][name] = run_l2(rows, search, indexed, spec_sources)
             report["meta"]["backends"][name] = backend
 
+    report["samples"] = sample_manifest(rows, report["layers"])
     for name, layer in report["layers"].items():
         print(name, json.dumps(layer["summary"], ensure_ascii=False))
 
@@ -193,8 +206,8 @@ def main() -> int:
         print(f"wrote {args.write_baseline}")
 
     if args.baseline:
-        baseline = json.loads(Path(args.baseline).read_text(encoding="utf-8"))
-        problems = [f"metric drop {d}" for d in regressions(report, baseline, args.max_drop)]
+        baseline = load_baseline(Path(args.baseline))
+        problems = regressions(report, baseline, args.max_drop)
         new, fixed = failure_changes(report, baseline.get("known_failures", {}))
         problems += [f"new failure {x}" for x in new]
         problems += [f"fixed but still listed {x} (rewrite the baseline to drop it)" for x in fixed]

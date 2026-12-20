@@ -17,6 +17,7 @@ from kaoyan.agent.nodes import (
     route_node,
 )
 from kaoyan.agent.state import AgentState
+from kaoyan.publication import pin_release
 from kaoyan.memory import TaskRecord, get_session_memory, get_task_store, new_task_id
 
 
@@ -93,7 +94,8 @@ def run_agent(
         "intent": {},
         "facts": {},
     }
-    final = graph.invoke(initial)
+    with pin_release():
+        final = graph.invoke(initial)
 
     answer = final.get("final_answer") or ""
     plan = final.get("plan") or []

@@ -1,0 +1,98 @@
+{
+  "daily": {
+    "L0": {
+      "rows": 183,
+      "exact": 0.9891,
+      "schools": 0.9945,
+      "codes": 1.0,
+      "year": 1.0,
+      "operation": 1.0,
+      "metrics": 0.9911,
+      "privacy": 1.0
+    },
+    "L1": {
+      "rows": 127,
+      "unscorable": 0,
+      "row_pass": 0.9921,
+      "fact_recall": 0.9839,
+      "source_match": 1.0
+    },
+    "L2": {
+      "rows": 24,
+      "evidence_rows": 20,
+      "skipped": 2,
+      "filtered doc_any@3": 0.8333,
+      "filtered doc_all@3": 0.625,
+      "filtered chunk_any@3": 0.6,
+      "filtered chunk_all@3": 0.3,
+      "filtered doc_any@5": 0.875,
+      "filtered doc_all@5": 0.7083,
+      "filtered chunk_any@5": 0.65,
+      "filtered chunk_all@5": 0.4,
+      "filtered doc_any@10": 0.9583,
+      "filtered doc_all@10": 0.8333,
+      "filtered chunk_any@10": 0.75,
+      "filtered chunk_all@10": 0.6,
+      "unfiltered doc_any@3": 0.8333,
+      "unfiltered doc_all@3": 0.625,
+      "unfiltered chunk_any@3": 0.6,
+      "unfiltered chunk_all@3": 0.3,
+      "unfiltered doc_any@5": 0.875,
+      "unfiltered doc_all@5": 0.7083,
+      "unfiltered chunk_any@5": 0.65,
+      "unfiltered chunk_all@5": 0.35,
+      "unfiltered doc_any@10": 0.9583,
+      "unfiltered doc_all@10": 0.8333,
+      "unfiltered chunk_any@10": 0.75,
+      "unfiltered chunk_all@10": 0.55
+    }
+  },
+  "frozen": {
+    "L0": {
+      "rows": 35,
+      "exact": 0.8286,
+      "schools": 1.0,
+      "codes": 1.0,
+      "year": 0.9714,
+      "operation": 0.9143,
+      "metrics": 0.8636,
+      "privacy": 1.0
+    },
+    "L1": {
+      "rows": 22,
+      "unscorable": 0,
+      "row_pass": 1.0,
+      "fact_recall": 1.0,
+      "source_match": 1.0
+    },
+    "L2": {
+      "rows": 10,
+      "evidence_rows": 9,
+      "skipped": 1,
+      "filtered doc_any@3": 0.8,
+      "filtered doc_all@3": 0.7,
+      "filtered chunk_any@3": 0.7778,
+      "filtered chunk_all@3": 0.4444,
+      "filtered doc_any@5": 1.0,
+      "filtered doc_all@5": 0.8,
+      "filtered chunk_any@5": 0.8889,
+      "filtered chunk_all@5": 0.6667,
+      "filtered doc_any@10": 1.0,
+      "filtered doc_all@10": 0.9,
+      "filtered chunk_any@10": 0.8889,
+      "filtered chunk_all@10": 0.6667,
+      "unfiltered doc_any@3": 0.8,
+      "unfiltered doc_all@3": 0.7,
+      "unfiltered chunk_any@3": 0.7778,
+      "unfiltered chunk_all@3": 0.4444,
+      "unfiltered doc_any@5": 0.9,
+      "unfiltered doc_all@5": 0.8,
+      "unfiltered chunk_any@5": 0.8889,
+      "unfiltered chunk_all@5": 0.6667,
+      "unfiltered doc_any@10": 1.0,
+      "unfiltered doc_all@10": 0.8,
+      "unfiltered chunk_any@10": 1.0,
+      "unfiltered chunk_all@10": 0.6667
+    }
+  }
+}

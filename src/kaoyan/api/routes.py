@@ -18,6 +18,7 @@ from kaoyan.api.schemas import (
 from kaoyan.config import get_settings
 from kaoyan.db import get_kaoyan_store
 from kaoyan.memory import get_session_memory, get_task_store
+from kaoyan.publication import pin_release
 from kaoyan.rag.store import get_store
 from kaoyan.runtime_options import request_options
 
@@ -26,8 +27,12 @@ router = APIRouter()
 
 @router.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
-    s = get_settings()
-    store = get_store()
+    with pin_release() as s:
+        return _health(s)
+
+
+def _health(s) -> HealthResponse:
+    store = get_store(s)
     kaoyan: dict[str, object] = {}
     if s.kaoyan_db_path.exists():
         ky = get_kaoyan_store()

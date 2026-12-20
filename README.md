@@ -55,6 +55,10 @@ python scripts/extract_kaoyan.py --ocr rapidocr
 - OCR 抽出的事实标 `extraction_method=ocr`，只有和人工种子同键同值时才算已核对（`verified=1`），其余保持 `verified=0`。
 - 名单类文件（`sources.json` 里 `contains_personal_data=true`）不做 OCR 入库；只能用 `scripts/roster_stats.py --doc <doc_id>` 统计每个专业代码的行数，输出里没有任何个人信息。
 
+### 可选的版本审核与回滚
+
+[M2 操作说明](docs/milestones/M2/README.md) 包含初始化、差异审查、发布和回滚命令。要隔离采集与在线查询，请在首次正式采集前审核并发布基线。首次批准前保留旧版查询路径。启用后，问答和 API 从同一个已审核的 SQLite 与 BM25 快照读取。
+
 ### 可选：采集官方网站
 
 ```bash
@@ -154,4 +158,4 @@ python scripts/smoke_kaoyan.py --json docs/baseline_2026-10.json   # 18 条旧�
 
 密钥只放 `.env`，不要提交。常用项见 `.env.example`：`LLM_API_KEY`、`EMBEDDING_BASE_URL`、`KAOYAN_DB`、`OCR_BACKEND`、`VISION_*`、`CRAWL_*`、`CHUNK_SIZE`、`TOP_K`、`MAX_TOOL_CALLS`。
 
-`data/chroma*`、`data/kaoyan.db`、`data/memory.db`、`data/exports`、`data/uploads`、`data/kaoyan/cache`、`data/kaoyan/ocr_cache`、名单类文件和大于 3MB 的文件不入库。
+`data/chroma_kaoyan`、`data/kaoyan.db`、`data/memory.db`、`data/exports`、`data/kaoyan/cache`、`data/kaoyan/ocr_cache`、名单类文件和大于 3MB 的文件不入库。

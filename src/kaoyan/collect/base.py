@@ -42,6 +42,8 @@ class SiteConfig:
     blocked_hosts: tuple[str, ...] = ()
     catalog_systems: tuple[dict[str, Any], ...] = ()
     probe: dict[str, Any] = field(default_factory=dict)
+    parser_version: str = "1"
+    frequency: str = "manual"
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> SiteConfig:
@@ -50,6 +52,8 @@ class SiteConfig:
             name=d.get("name", d["school_id"]),
             short=d.get("short", ""),
             adapter=d.get("adapter", "generic"),
+            parser_version=str(d.get("parser_version", "1")),
+            frequency=d.get("frequency", "manual"),
             domains=tuple(d.get("domains") or ()),
             lists=tuple(ListSource(**x) for x in d.get("lists_override") or d.get("lists") or ()),
             article_patterns=tuple(ArticlePattern(**x) for x in d.get("article_patterns") or ()),
