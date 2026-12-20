@@ -1,0 +1,226 @@
+{
+  "quick_check": "ok",
+  "fk_errors": 0,
+  "rows": {
+    "schools": 4,
+    "colleges": 16,
+    "programs": 37,
+    "documents": 97,
+    "data_gaps": 20,
+    "directions": 160,
+    "exam_subjects": 295,
+    "plans": 288,
+    "score_lines": 140,
+    "admission_stats": 71
+  },
+  "coverage": [
+    {
+      "school": "jnu",
+      "programs": 11,
+      "year": 2025,
+      "subjects": 0,
+      "catalog": 0,
+      "public_exam": 0,
+      "college_line": 0
+    },
+    {
+      "school": "jnu",
+      "programs": 11,
+      "year": 2026,
+      "subjects": 11,
+      "catalog": 11,
+      "public_exam": 11,
+      "college_line": 11
+    },
+    {
+      "school": "jnu",
+      "programs": 11,
+      "year": 2027,
+      "subjects": 11,
+      "catalog": 11,
+      "public_exam": 0,
+      "college_line": 0
+    },
+    {
+      "school": "scnu",
+      "programs": 9,
+      "year": 2025,
+      "subjects": 0,
+      "catalog": 0,
+      "public_exam": 0,
+      "college_line": 0
+    },
+    {
+      "school": "scnu",
+      "programs": 9,
+      "year": 2026,
+      "subjects": 8,
+      "catalog": 8,
+      "public_exam": 0,
+      "college_line": 8
+    },
+    {
+      "school": "scnu",
+      "programs": 9,
+      "year": 2027,
+      "subjects": 0,
+      "catalog": 0,
+      "public_exam": 0,
+      "college_line": 0
+    },
+    {
+      "school": "scut",
+      "programs": 5,
+      "year": 2025,
+      "subjects": 0,
+      "catalog": 0,
+      "public_exam": 0,
+      "college_line": 0
+    },
+    {
+      "school": "scut",
+      "programs": 5,
+      "year": 2026,
+      "subjects": 1,
+      "catalog": 0,
+      "public_exam": 0,
+      "college_line": 0
+    },
+    {
+      "school": "scut",
+      "programs": 5,
+      "year": 2027,
+      "subjects": 0,
+      "catalog": 0,
+      "public_exam": 0,
+      "college_line": 0
+    },
+    {
+      "school": "sysu",
+      "programs": 12,
+      "year": 2025,
+      "subjects": 0,
+      "catalog": 0,
+      "public_exam": 1,
+      "college_line": 1
+    },
+    {
+      "school": "sysu",
+      "programs": 12,
+      "year": 2026,
+      "subjects": 11,
+      "catalog": 12,
+      "public_exam": 12,
+      "college_line": 11
+    },
+    {
+      "school": "sysu",
+      "programs": 12,
+      "year": 2027,
+      "subjects": 0,
+      "catalog": 0,
+      "public_exam": 0,
+      "college_line": 0
+    }
+  ],
+  "probes": [
+    {
+      "question": "对比中大和华工的085499招生计划",
+      "tool": "compare_programs",
+      "args": {
+        "fields": "plans,public_plan",
+        "program_ids": ""
+      },
+      "count": 37,
+      "schools": {
+        "jnu": 11,
+        "scnu": 9,
+        "scut": 5,
+        "sysu": 12
+      },
+      "subject_years": [
+        2026,
+        2027
+      ]
+    },
+    {
+      "question": "筛选中大和华工考408的专业",
+      "tool": "search_programs",
+      "args": {
+        "is_408": true
+      },
+      "count": 30,
+      "schools": {
+        "jnu": 11,
+        "scnu": 8,
+        "scut": 1,
+        "sysu": 10
+      },
+      "subject_years": []
+    },
+    {
+      "question": "中大2025年085404初试科目",
+      "tool": "get_exam_subjects",
+      "args": {
+        "school": "sysu",
+        "code": "085404"
+      },
+      "count": 2,
+      "schools": {
+        "sysu": 2
+      },
+      "subject_years": [
+        2026
+      ]
+    },
+    {
+      "question": "中大2025年085404初试科目",
+      "tool": "search_programs",
+      "args": {
+        "school": "sysu",
+        "code": "085404"
+      },
+      "count": 2,
+      "schools": {
+        "sysu": 2
+      },
+      "subject_years": [
+        2026
+      ]
+    }
+  ],
+  "evidence": {
+    "directions": {
+      "missing_doc": 0,
+      "no_url": 0,
+      "wrong_year": 0
+    },
+    "exam_subjects": {
+      "missing_doc": 0,
+      "no_url": 0,
+      "wrong_year": 0
+    },
+    "plans": {
+      "missing_doc": 0,
+      "no_url": 3,
+      "wrong_year": 0
+    },
+    "score_lines": {
+      "missing_doc": 0,
+      "no_url": 1,
+      "wrong_year": 0
+    },
+    "admission_stats": {
+      "missing_doc": 0,
+      "no_url": 0,
+      "wrong_year": 0
+    }
+  },
+  "fact_sha256": {
+    "directions": "c2272d0903830dd917de258565c118e88e1363bbf0d3cfee3d066c838c5ad427",
+    "exam_subjects": "b25052d7b1cf08ad6ab8a215c6e7d56ef82e23f5a0e73ba895f1c494c951012f",
+    "plans": "6aa9d8f173194c27a8d4e72a132d918be15a4f9d51c2aebbe3d0a816c1b5b3b7",
+    "score_lines": "830867e21ab4f4f33050c7015175522d94cc4f497369a9065d4a435aced43457",
+    "admission_stats": "7a6447e8d09e732cfb692e6578618172007b268f2cf5222ba698db1d56f24c8a"
+  }
+}

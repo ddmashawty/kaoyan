@@ -17,6 +17,7 @@ class ChatRequest(BaseModel):
 
 
 class ChatResponse(BaseModel):
+    facts: dict[str, Any] = Field(default_factory=dict)
     session_id: str
     task_id: str = ""
     answer: str

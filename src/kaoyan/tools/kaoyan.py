@@ -11,7 +11,7 @@ from typing import Any
 
 from langchain_core.tools import tool
 
-from kaoyan.config import get_settings
+from kaoyan.publication import published_settings
 from kaoyan.db import get_kaoyan_store
 from kaoyan.query import KaoyanQuery
 
@@ -27,7 +27,7 @@ def get_query() -> KaoyanQuery:
 
 def kaoyan_available() -> bool:
     """True when data/kaoyan.db exists and holds programs (never creates the file)."""
-    if not get_settings().kaoyan_db_path.exists():
+    if not published_settings().kaoyan_db_path.exists():
         return False
     return get_query().store.count("programs") > 0
 
@@ -53,11 +53,14 @@ def search_programs(
     is_408: bool | None = None,
     min_public_plan: int | None = None,
     year: int = 0,
+    program_ids: str | None = None,
+    detail: bool | None = None,
 ) -> str:
-    """Filter 考研 programs (中大/华工/暨大/华师 计算机类) and return their plans, 统招 estimates,
+    """Filter 考研 programs and return their plans, 统招 estimates,
     score lines, exam subjects and sources.
 
-    school: sysu/scut/jnu/scnu or 中大/华工/暨大/华师; college: 学院名或代码 (e.g. 670, 计算机学院);
+    program_ids: comma-separated candidate IDs, omitted = unrestricted, empty = none.
+    detail: keep all evidence for export. school: registered id, name or alias; college: 学院名或代码 (e.g. 670, 计算机学院);
     code: 6-char program code (085404) or 4-digit prefix (0854); name_kw: keyword in program or
     direction names (e.g. 人工智能); degree_type: 学硕/专硕; study_mode: 全日制/非全日制;
     exam_subject: subject code or name (e.g. 408); exclude_subject: drop programs whose exam has this
@@ -77,6 +80,8 @@ def search_programs(
         exclude_subject=exclude_subject or None,
         is_408=is_408,
         min_public_plan=min_public_plan or None,
+        program_ids=_split(program_ids) if program_ids is not None else None,
+        detail=detail,
         year=year or None,
     )
     return _dump(result)
@@ -103,15 +108,17 @@ def get_score_lines(
 
 
 @tool
-def get_exam_subjects(school: str = "", code: str = "", college: str = "") -> str:
+def get_exam_subjects(school: str = "", code: str = "", college: str = "", year: int = 0) -> str:
     """Return 初试科目 and 研究方向 of matching programs. status is known / no_exam (仅招推免) /
     unknown (with unknown_reason, e.g. 目录未取得)."""
-    return _dump(get_query().get_exam_subjects(school=school or None, code=code or None, college=college or None))
+    return _dump(get_query().get_exam_subjects(
+        school=school or None, code=code or None, college=college or None, year=year or None,
+    ))
 
 
 @tool
 def compare_programs(
-    program_ids: str = "",
+    program_ids: str | None = None,
     school: str = "",
     college: str = "",
     code: str = "",
@@ -119,11 +126,11 @@ def compare_programs(
     year: int = 0,
 ) -> str:
     """Compare programs side by side. Select them by comma-separated program_ids
-    (e.g. sysu-670-085404,scnu-019-085404) or by school/college/code filters (code=085404 compares
+    (e.g. sysu-670-085404,scnu-019-085404) (empty selects none) or omit for school/college/code filters (code=085404 compares
     that program across schools). fields: comma-separated subset of score_lines, plans, public_plan,
     subjects (default all). Returns flat table rows (ready for export_excel) plus full facts."""
     result = get_query().compare(
-        program_ids=_split(program_ids) or None,
+        program_ids=_split(program_ids) if program_ids is not None else None,
         school=school or None,
         college=college or None,
         code=code or None,
@@ -170,7 +177,7 @@ def _cite(source: dict[str, Any] | None, text: str, fact_id: str | None = None) 
         "page": source.get("page"),
         "url": source.get("url"),
         "year": source.get("year"),
-        "text": text,
+        "text": text if source.get("url") else text + "（未记录官方链接）",
         "source_type": "kaoyan_db",
     }
     if fact_id:
@@ -182,7 +189,10 @@ def _program_citations(p: dict[str, Any]) -> list[dict[str, Any] | None]:
     label = _program_label(p)
     out: list[dict[str, Any] | None] = []
     for f in p.get("plans") or []:
-        out.append(_cite(f["source"], f"{label}：{f['year']} {f['label']} {f['value_text']}；口径：{f['definition']}", f.get("fact_id")))
+        text = f"{label}：{f['year']} {f['label']} {f['value_text']}"
+        if f.get("definition"):
+            text += f"；口径：{f['definition']}"
+        out.append(_cite(f["source"], text, f.get("fact_id")))
     for e in p.get("public_plan") or []:
         formula = f"，{e['formula']}" if e.get("formula") else ""
         for src in e.get("sources") or []:

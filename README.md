@@ -8,6 +8,8 @@
 
 ## 能做什么
 
+[M3 多年度筛选与政策证据](docs/milestones/M3/README.md) 支持按年份、学校、学院线或学校基本线、408 和统招人数联合筛选，按会话补充条件并导出。复杂筛选和政策摘录可离线运行。原有需要模型生成的问答仍需配置密钥。
+
 - **结构化库**：`data/kaoyan.db`（SQLite），由人工核对的 `data/kaoyan/majors.csv` 种子和官方文档的规则抽取生成。同一事实的多个口径（目录总数、学院细则公开招考、学校统考可用计划……）并列保存，冲突只记录不覆盖。
 - **多格式解析**：PDF（含表格）、`.docx`、txt、Markdown、HTML、xlsx / xls、图片。图片和扫描页可选 OCR（`rapidocr` 本地识别或 OpenAI 兼容的多模态模型），表格按线框还原，合并单元格展开。
 - **检索**：Ollama `qwen3-embedding:0.6b`（Chroma）与 BM25 混合检索，按学校 / 年份 / 文档类型过滤；未配置向量服务时退回 BM25。
@@ -54,6 +56,10 @@ python scripts/extract_kaoyan.py --ocr rapidocr
 - `OCR_BACKEND=vision` 走 OpenAI 兼容的多模态接口，需要填 `VISION_BASE_URL`、`VISION_MODEL`、`VISION_API_KEY`（`deepseek-chat` 不能看图）。
 - OCR 抽出的事实标 `extraction_method=ocr`，只有和人工种子同键同值时才算已核对（`verified=1`），其余保持 `verified=0`。
 - 名单类文件（`sources.json` 里 `contains_personal_data=true`）不做 OCR 入库；只能用 `scripts/roster_stats.py --doc <doc_id>` 统计每个专业代码的行数，输出里没有任何个人信息。
+
+### 可选的版本审核与回滚
+
+[M2 操作说明](docs/milestones/M2/README.md) 包含初始化、差异审查、发布和回滚命令。要隔离采集与在线查询，请在首次正式采集前审核并发布基线。首次批准前保留旧版查询路径。启用后，问答和 API 从同一个已审核的 SQLite 与 BM25 快照读取。
 
 ### 可选：采集官方网站
 
@@ -154,4 +160,4 @@ python scripts/smoke_kaoyan.py --json docs/baseline_2026-10.json   # 18 条旧�
 
 密钥只放 `.env`，不要提交。常用项见 `.env.example`：`LLM_API_KEY`、`EMBEDDING_BASE_URL`、`KAOYAN_DB`、`OCR_BACKEND`、`VISION_*`、`CRAWL_*`、`CHUNK_SIZE`、`TOP_K`、`MAX_TOOL_CALLS`。
 
-`data/chroma*`、`data/kaoyan.db`、`data/memory.db`、`data/exports`、`data/uploads`、`data/kaoyan/cache`、`data/kaoyan/ocr_cache`、名单类文件和大于 3MB 的文件不入库。
+`data/chroma_kaoyan`、`data/kaoyan.db`、`data/memory.db`、`data/exports`、`data/kaoyan/cache`、`data/kaoyan/ocr_cache`、名单类文件和大于 3MB 的文件不入库。

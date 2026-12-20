@@ -8,7 +8,9 @@ lacks it" from "the model wrote it wrong".
 
 from __future__ import annotations
 
+import hashlib
 import json
+import math
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -132,22 +134,62 @@ def _l1_summary(per_row: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def sample_manifest(rows: list[dict[str, Any]], layers: dict[str, Any]) -> dict[str, Any]:
+    """Pin public inputs and scoring populations, independently of pass/fail results."""
+    visible = [r for r in rows if r["split"] != HIDDEN_SPLIT]
+    canonical = json.dumps(sorted(visible, key=lambda r: r["id"]), sort_keys=True, separators=(",", ":"))
+    populations = {}
+    for name, layer in layers.items():
+        scored, skipped = [], []
+        for row in layer["rows"]:
+            if row.get("split") == HIDDEN_SPLIT:
+                continue
+            target = skipped if row.get("status") in {"unscorable", "skipped"} else scored
+            target.append(row["id"])
+        populations[name] = {
+            "scored_sha256": hashlib.sha256("\n".join(sorted(scored)).encode()).hexdigest(),
+            "skipped": sorted(skipped),
+        }
+    return {"visible_gold_sha256": hashlib.sha256(canonical.encode()).hexdigest(), "layers": populations}
+
+
 def regressions(current: dict[str, Any], baseline: dict[str, Any], max_drop: float) -> list[str]:
-    """Metrics (overall, per split, per trap) that fell more than `max_drop` below the baseline."""
+    """Check coverage before comparing overall, split and subgroup scores."""
     out = []
+    expected = baseline.get("samples", {})
+    actual = current.get("samples", {})
+    if expected.get("visible_gold_sha256") != actual.get("visible_gold_sha256") and expected:
+        out.append("visible gold questions changed")
     for layer, base in baseline.get("layers", {}).items():
         now = current.get("layers", {}).get(layer)
         if not now:
+            out.append(f"{layer}: missing layer")
             continue
-        groups = [("", base["summary"], now["summary"])]
+        if expected and (layer not in expected["layers"] or
+                         expected["layers"][layer] != actual.get("layers", {}).get(layer)):
+            out.append(f"{layer}: scored or skipped question IDs changed")
+        groups = [("", base["summary"], now.get("summary"))]
         for key in (k for k in base if k.startswith("by_")):
             for name, old in base[key].items():
-                groups.append((f"[{name}]", old, now.get(key, {}).get(name, {})))
+                groups.append((f"[{name}]", old, now.get(key, {}).get(name)))
         for tag, old_summary, new_summary in groups:
+            if not new_summary:
+                out.append(f"{layer}{tag}: missing summary")
+                continue
             for name, old in old_summary.items():
                 new = new_summary.get(name)
-                if isinstance(old, float) and isinstance(new, float) and old - new > max_drop:
-                    out.append(f"{layer}{tag}.{name}: {old:.2%} -> {new:.2%}")
+                label = f"{layer}{tag}.{name}"
+                if name not in new_summary:
+                    out.append(f"{label}: missing metric")
+                elif old is None:
+                    continue  # no denominator in this baseline group
+                elif type(new) not in (float, int) or not math.isfinite(new):
+                    out.append(f"{label}: invalid metric")
+                elif name in {"rows", "skipped", "unscorable", "evidence_rows"}:
+                    if new != old:
+                        out.append(f"{label}: count changed {old} -> {new}")
+                elif old - new > max_drop:
+                    out.append(f"{label}: {old:.2%} -> {new:.2%}")
     return out
 
 

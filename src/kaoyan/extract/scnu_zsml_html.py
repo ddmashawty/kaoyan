@@ -41,7 +41,7 @@ class ScnuZsmlHtml:
             ctx.school_id == "scnu"
             and ctx.doc_type == "catalog"
             and ctx.format == "html"
-            and "Zsml" in ctx.local_path
+            and ("Zsml" in ctx.local_path or "zsml_view" in ctx.page_url.lower())
         )
 
     def extract(self, doc: ParsedDocument, ctx: ExtractContext) -> list[Fact]:

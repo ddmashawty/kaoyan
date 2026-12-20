@@ -4,8 +4,8 @@ LLM, and a final answer whose numbers are checked against the tool evidence."""
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Callable
+from itertools import product
 from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
@@ -30,7 +30,7 @@ _RAG_SNIPPETS = 6
 PRIVACY_NOTICE = "按隐私规则，不能提供名单中的个人信息（姓名、考生编号、个人成绩），只能给统计数字。"
 UNSUPPORTED_NOTE = "（注：部分数字在官方资料证据中找不到，已标为“依据不足”。）"
 OUT_OF_SCOPE_REPLY = (
-    "我只回答广东四校（中山大学、华南理工大学、暨南大学、华南师范大学）计算机类硕士招生的问题，"
+    "我只回答已收录院校的计算机类硕士招生的问题，"
     "比如招生计划、复试线、初试科目、推免人数。请换一个考研相关的问题。"
 )
 UNAVAILABLE_REPLY = (
@@ -74,23 +74,33 @@ def _nonempty(**kw: Any) -> dict[str, Any]:
 def structured_calls(intent: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
     """Structured tool calls for iteration 0, derived from the intent only."""
     q = ky.get_query()
-    schools: list[str] = intent.get("schools") or []
-    codes: list[str] = intent.get("codes") or []
-    prefixes: list[str] = intent.get("prefixes") or []
-    school = schools[0] if len(schools) == 1 else ""
-    code = codes[0] if len(codes) == 1 else (prefixes[0] if not codes and len(prefixes) == 1 else "")
-    college = (intent.get("colleges") or [""])[0]
-    if college and not q.find_programs(school=school or None, college=college):
-        college = ""
+    schools = intent.get("schools") or [None]
+    codes = (intent.get("codes") or []) + (intent.get("prefixes") or [])
+    colleges = intent.get("colleges") or [None]
+    targets = intent.get("school_code_pairs") or product(schools, codes or [None])
+    scopes = [
+        _nonempty(school=school, college=college, code=code)
+        for school, code in targets for college in colleges
+    ]
     kinds = set(intent.get("kinds") or [])
     year = intent.get("year")
-    scope = _nonempty(school=school, college=college, code=code)
-
-    if intent.get("privacy"):
-        return [("search_programs", scope)]
-    if "filter" in kinds:
-        return [("search_programs", {**scope, **(intent.get("filters") or {}), **_nonempty(year=year)})]
-    if "compare" in kinds or intent.get("export"):
+    period = _nonempty(year=year)
+    filters = intent.get("filters") or {}
+    grouped = intent.get("privacy") or intent.get("export") or kinds & {"filter", "compare"}
+    if grouped:
+        # One candidate set for the entire filter/comparison, including an explicit empty set.
+        if len(scopes) == 1:
+            scope = scopes[0]
+        else:
+            ids = dict.fromkeys(row["id"] for item in scopes for row in q.find_programs(**item))
+            scope = {"program_ids": ",".join(ids)}
+        if intent.get("privacy"):
+            return [("search_programs", {**scope, **period})]
+        if "filter" in kinds or filters:
+            args = {**scope, **filters, **period}
+            if intent.get("export") or "compare" in kinds:
+                args["detail"] = True
+            return [("search_programs", args)]
         fields: list[str] = []
         if not intent.get("export"):
             if "score_line" in kinds:
@@ -99,29 +109,21 @@ def structured_calls(intent: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]
                 fields += ["plans", "public_plan"]
             if "subjects" in kinds:
                 fields.append("subjects")
-        args: dict[str, Any] = _nonempty(fields=",".join(fields), year=year or 0)
-        if len(codes) > 1 or len(schools) > 1:
-            ids = [
-                p["id"]
-                for c in (codes or [code])
-                for p in q.find_programs(code=c or None, college=college or None)
-                if not schools or p["school_id"] in schools
-            ]
-            args["program_ids"] = ",".join(dict.fromkeys(ids))
-        else:
-            args.update(scope)
-        return [("compare_programs", args)]
+        return [("compare_programs", {**scope, **period, **_nonempty(fields=",".join(fields))})]
 
     calls: list[tuple[str, dict[str, Any]]] = []
-    scopes = [_nonempty(school=school, college=college, code=c) for c in codes] if len(codes) > 1 else [scope]
-    for s in (s for s in scopes if s):
+    for scope in scopes:
+        if not scope:
+            continue
+        args = {**scope, **period}
         if "score_line" in kinds:
-            calls.append(("get_score_lines", {**s, "year": year if year is not None else q.resolve_year(None, "score_lines")}))
+            calls.append(("get_score_lines", {**scope, "year": q.resolve_year(year, "score_lines") or 0}))
         if "subjects" in kinds:
-            calls.append(("get_exam_subjects", s))
-        calls.append(("search_programs", s))
+            calls.append(("get_exam_subjects", args))
+        calls.append(("search_programs", args))
     if intent.get("name_kw"):
-        calls.append(("search_programs", _nonempty(school=school, name_kw=intent["name_kw"])))
+        for scope in scopes:
+            calls.append(("search_programs", {**scope, **period, "name_kw": intent["name_kw"]}))
     return calls
 
 
@@ -137,6 +139,7 @@ def rag_args(intent: dict[str, Any], goal: str) -> dict[str, Any]:
         "query": goal,
         "top_k": get_settings().top_k,
         "profile": "kaoyan",
+        **_nonempty(year=intent.get("year")),
         **({"school": schools[0]} if len(schools) == 1 else {}),
     }
 
@@ -172,16 +175,21 @@ _KIND_METRICS = {
 
 def gap_notes(intent: dict[str, Any], results: list[dict[str, Any]]) -> list[str]:
     notes: list[str] = []
+    if intent.get("unresolved_target"):
+        notes.append("比较对象中有院校或学院未能识别，仅列已识别学校的数据，不能判断高低。")
     outs = structured_results(results)
-    years = {int(y) for r in outs for y in re.findall(r'"year": (20\d{2})', str(r["output"]))}
     want = intent.get("year")
-    if want and years and want not in years:
-        notes.append(
-            f"结构化库中没有 {want} 年的相关数据（这些专业库内最新为 {max(years)} 年）；"
-            f"{want} 年的数字应写“官方资料中未取得”，其他年份数据只能标明年份作补充。"
-        )
+    if want and outs:
+        # The year echoed by a filter is not evidence for that year.
+        keys = {"plan": ("plans",), "score_line": ("score_lines", "lines"),
+                "subjects": ("exam_subjects", "subjects")}
+        programs = [p for r in outs for p in (_loads(r["output"]) or {}).get("programs", [])]
+        for kind, columns in keys.items():
+            if kind in intent.get("kinds", []) and not any(p.get(c) for p in programs for c in columns):
+                label = {"plan": "招生计划", "score_line": "复试线", "subjects": "初试科目"}[kind]
+                notes.append(f"结构化库中没有 {want} 年的{label}，请注明未取得，不能用其他年份补齐。")
     if outs and not has_structured_evidence(results):
-        notes.append("结构化库中没有匹配的专业（数据范围：中大/华工/暨大/华师 计算机类 37 个专业）。")
+        notes.append("结构化库中没有匹配的专业。")
     if intent.get("privacy"):
         notes.append("用户在查名单中的个人：" + PRIVACY_NOTICE)
     kinds = set(intent.get("kinds") or [])
@@ -208,6 +216,11 @@ def gap_notes(intent: dict[str, Any], results: list[dict[str, Any]]) -> list[str
     return notes
 
 
+def _retrieve(intent: dict[str, Any], goal: str, run: RunTool) -> None:
+    for school in intent.get("schools") or [None]:
+        run("rag_search", rag_args({**intent, "schools": [school] if school else []}, goal))
+
+
 def bootstrap(state: dict[str, Any], run: RunTool) -> None:
     """Iteration 0: structured tools by intent, rag for narrative questions, export when asked."""
     intent = state["intent"]
@@ -216,7 +229,7 @@ def bootstrap(state: dict[str, Any], run: RunTool) -> None:
     for name, args in calls:
         run(name, args)
     if needs_rag(intent, calls):
-        run("rag_search", rag_args(intent, goal))
+        _retrieve(intent, goal, run)
 
 
 def export(state: dict[str, Any], results: list[dict[str, Any]], run: RunTool) -> None:
@@ -246,7 +259,15 @@ def continue_act(state: dict[str, Any], results: list[dict[str, Any]], exports: 
     if intent.get("export") and not exports:
         export(state, results, run)
     elif tool_call_count(results, "rag_search") == 0:
-        run("rag_search", rag_args(intent, state["user_goal"]))
+        _retrieve(intent, state["user_goal"], run)
+
+
+def _empty_selection(results: list[dict[str, Any]]) -> bool:
+    """A valid empty result must not trigger unconstrained document fallback."""
+    outputs = [_loads(r["output"]) for r in structured_results(results)]
+    return bool(outputs) and all(
+        isinstance(out, dict) and out.get("count") == 0 and not out.get("unknown") for out in outputs
+    )
 
 
 def reflect(state: dict[str, Any]) -> dict[str, Any]:
@@ -258,6 +279,9 @@ def reflect(state: dict[str, Any]) -> dict[str, Any]:
     if intent.get("export") and not exports:
         return {"reflection": "要求导出但尚未生成文件。", "should_retry": True,
                 "retry_hint": "export_excel", "facts": facts, "status": "reflected"}
+    if _empty_selection(results):
+        return {"reflection": "约束内没有匹配的专业。", "should_retry": False,
+                "retry_hint": "", "facts": facts, "status": "reflected"}
     if has_structured_evidence(results):
         return {"reflection": "已有结构化证据（含 unknown 说明），结束工具循环。", "should_retry": False,
                 "retry_hint": "", "facts": facts, "status": "reflected"}
@@ -321,15 +345,20 @@ def _bind_answer(answer: str, raw: str, fact_map: dict[str, dict[str, Any]]) -> 
     return rendered, {**attr, "unsupported": unsupported}
 
 
-def finalize(state: dict[str, Any], llm: Any) -> tuple[str, dict[str, Any]]:
+def finalize(state: dict[str, Any], llm: Any = None, *, llm_factory: Callable | None = None) -> tuple[str, dict[str, Any]]:
     shown, raw, fact_map = _evidence_blocks(state)
     intent = state.get("intent") or {}
     templated = lookup_template(intent, fact_map)
     empty = {"unsupported": [], "regenerated": False, "stripped": [], "missing": [], "misattributed": []}
-    if templated:
+    if (_empty_selection(state.get("tool_results") or []) and not intent.get("privacy")
+            and not intent.get("export") and "narrative" not in intent.get("kinds", [])):
+        return "当前数据范围内没有符合这些条件的专业。", {**empty, "template": True, "fact_map": {}}
+    if templated and not intent.get("unresolved_target"):
         validation = {**empty, "template": True, "fact_map": {k: v["fact_id"] for k, v in fact_map.items()}}
         return templated, validation
 
+    if llm is None and llm_factory:
+        llm = llm_factory()
     messages = [
         SystemMessage(content=KAOYAN_FINAL_SYSTEM),
         HumanMessage(content=f"用户问题：{state['user_goal']}\n\n{shown}"),

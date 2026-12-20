@@ -1,0 +1,20 @@
+{
+  "visible_gold_sha256": "e48986eaa819ba1edd4020c4df3d8ad846c76723df049aad45bfcfa2c73f0c83",
+  "layers": {
+    "L0": {
+      "scored_sha256": "c641c53080c26650dceb29ce3c1ebef908e1d155aead282887f9a974516904f1",
+      "skipped": []
+    },
+    "L1": {
+      "scored_sha256": "adbb5d6cf31be2342ae1ca497df40acb90fa76b65f84a6040f323716a4cb5f0e",
+      "skipped": []
+    },
+    "L2": {
+      "scored_sha256": "92604c249da90855e27dfec2b767d5f3123bb1d4a0135e14b6aa53b9516afd85",
+      "skipped": [
+        "sup-13",
+        "sup-16"
+      ]
+    }
+  }
+}

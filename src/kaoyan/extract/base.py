@@ -60,6 +60,7 @@ class ExtractContext:
     publish_date: str | None = None
     local_path: str = ""
     contains_personal_data: bool = False
+    page_url: str = ""
 
     @classmethod
     def from_entry(cls, entry: dict[str, Any]) -> ExtractContext:
@@ -77,6 +78,7 @@ class ExtractContext:
             publish_date=entry.get("publish_date"),
             local_path=str(entry.get("local_path") or ""),
             contains_personal_data=bool(entry.get("contains_personal_data")),
+            page_url=entry.get("page_url") or "",
         )
 
     @property

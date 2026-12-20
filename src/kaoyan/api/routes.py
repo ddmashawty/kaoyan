@@ -18,6 +18,7 @@ from kaoyan.api.schemas import (
 from kaoyan.config import get_settings
 from kaoyan.db import get_kaoyan_store
 from kaoyan.memory import get_session_memory, get_task_store
+from kaoyan.publication import pin_release
 from kaoyan.rag.store import get_store
 from kaoyan.runtime_options import request_options
 
@@ -26,8 +27,12 @@ router = APIRouter()
 
 @router.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
-    s = get_settings()
-    store = get_store()
+    with pin_release() as s:
+        return _health(s)
+
+
+def _health(s) -> HealthResponse:
+    store = get_store(s)
     kaoyan: dict[str, object] = {}
     if s.kaoyan_db_path.exists():
         ky = get_kaoyan_store()
@@ -51,9 +56,6 @@ def _chat_options(req: ChatRequest) -> tuple[int | None, float | None]:
 
 @router.post("/v1/chat", response_model=ChatResponse)
 def chat(req: ChatRequest) -> ChatResponse:
-    s = get_settings()
-    if not s.llm_configured:
-        raise http_error(503, "llm_not_configured", "LLM_API_KEY missing")
     if not req.message.strip():
         raise http_error(400, "empty_message", "message is empty")
     max_tools, temperature = _chat_options(req)
@@ -62,14 +64,13 @@ def chat(req: ChatRequest) -> ChatResponse:
             result = run_agent(req.message.strip(), session_id=req.session_id)
         return ChatResponse(**result)
     except Exception as exc:  # noqa: BLE001
+        if isinstance(exc, RuntimeError) and not get_settings().llm_configured and "LLM_API_KEY" in str(exc):
+            raise http_error(503, "llm_not_configured", "LLM_API_KEY missing") from exc
         raise http_error(500, "chat_failed", str(exc)) from exc
 
 
 @router.post("/v1/chat/async", response_model=AsyncChatResponse)
 def chat_async(req: ChatRequest, background_tasks: BackgroundTasks) -> AsyncChatResponse:
-    s = get_settings()
-    if not s.llm_configured:
-        raise http_error(503, "llm_not_configured", "LLM_API_KEY missing")
     if not req.message.strip():
         raise http_error(400, "empty_message", "message is empty")
     max_tools, temperature = _chat_options(req)

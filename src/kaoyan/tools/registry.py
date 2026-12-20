@@ -6,6 +6,7 @@ from typing import Any
 from langchain_core.tools import tool
 
 from kaoyan.config import get_settings
+from kaoyan.publication import published_settings
 from kaoyan.rag.store import get_store
 from kaoyan.tools.export import export_excel, export_markdown
 from kaoyan.tools.kaoyan import KAOYAN_TOOLS
@@ -22,17 +23,17 @@ def rag_search(
 ) -> str:
     """Search the official 考研 documents and return grounded snippets with citations.
 
-    Optional filters: doc_name pins one indexed file (exact match); school (sysu / scut /
-    jnu / scnu or 中大 / 华工 / 暨大 / 华师); year (intake year, e.g. 2027); doc_type
+    Optional filters: doc_name pins one indexed file (exact match); school (registered ID, name or alias); year (intake year, e.g. 2027); doc_type
     (catalog, retest_rules, score_line, tm_catalog, notice, brochure, ...).
     """
-    hits = get_store(get_settings()).search(
+    hits = get_store(published_settings(get_settings())).search(
         query,
         top_k=top_k,
         doc_name=doc_name or None,
         school=school or None,
         year=year or None,
         doc_type=doc_type or None,
+        rerank=True,
     )
     if not hits:
         return "未检索到相关内容。请确认已运行 scripts/ingest_kaoyan.py，或换一种问法。"
