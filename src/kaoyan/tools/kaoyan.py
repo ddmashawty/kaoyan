@@ -11,7 +11,7 @@ from typing import Any
 
 from langchain_core.tools import tool
 
-from kaoyan.config import get_settings
+from kaoyan.publication import published_settings
 from kaoyan.db import get_kaoyan_store
 from kaoyan.query import KaoyanQuery
 
@@ -27,7 +27,7 @@ def get_query() -> KaoyanQuery:
 
 def kaoyan_available() -> bool:
     """True when data/kaoyan.db exists and holds programs (never creates the file)."""
-    if not get_settings().kaoyan_db_path.exists():
+    if not published_settings().kaoyan_db_path.exists():
         return False
     return get_query().store.count("programs") > 0
 

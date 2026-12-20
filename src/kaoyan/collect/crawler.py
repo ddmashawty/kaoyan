@@ -15,7 +15,6 @@ from __future__ import annotations
 import json
 import logging
 import re
-import shutil
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
@@ -25,12 +24,11 @@ from typing import Any
 from uuid import uuid4
 
 from kaoyan.collect.adapters import build_adapter
-from kaoyan.collect.adapters.scnu import ScnuAdapter
+from kaoyan.collect.adapters.scnu import DRP_COLLEGE, DRP_MODE, DRP_YEAR, ScnuAdapter, webforms_state
 from kaoyan.collect.attachments import discover_attachments
 from kaoyan.collect.base import DiscoveredDoc, FetchResult, ProbeContext
 from kaoyan.collect.dedupe import (
     normalize_url,
-    safe_filename,
     sha256_bytes,
     short_hash,
     text_fingerprint,
@@ -38,6 +36,7 @@ from kaoyan.collect.dedupe import (
 from kaoyan.collect.generic_list import GenericListAdapter
 from kaoyan.collect.http import PoliteClient
 from kaoyan.collect.sites import load_sites
+from kaoyan.collect.versions import cache_file, register_version
 from kaoyan.config import Settings, get_settings
 from kaoyan.ingest.redact import redact_text
 from kaoyan.db import KaoyanStore
@@ -84,9 +83,7 @@ def guess_intake_year(title: str, publish_date: str | None) -> int | None:
     m = _TITLE_YEAR.search(title)
     if m:
         return int(m.group(1))
-    if publish_date and len(publish_date) >= 7:
-        year, month = int(publish_date[:4]), int(publish_date[5:7])
-        return year + 1 if month >= 9 else year
+    # Publication time is not an intake cycle. Leave ambiguous notices undated.
     return None
 
 
@@ -165,8 +162,8 @@ class KnownDocs:
         self.docs.append(d)
         if d.get("page_url"):
             self.by_key.setdefault(self.adapter.article_key(d["page_url"]), []).append(d)
-        if d.get("attachment_url"):
-            self.by_attachment.setdefault(normalize_url(d["attachment_url"]), d)
+        if d.get("attachment_url") and d["id"] not in self.parents:
+            self.by_attachment[normalize_url(d["attachment_url"])] = d
         if d.get("sha256"):
             self.by_sha.setdefault(d["sha256"], d)
         if d.get("parent_doc_id"):
@@ -197,6 +194,7 @@ class KnownDocs:
 @dataclass
 class SchoolReport:
     school: str
+    source: dict[str, Any] = field(default_factory=dict)
     list_pages: list[dict[str, Any]] = field(default_factory=list)
     discovered: int = 0
     new: list[dict[str, Any]] = field(default_factory=list)
@@ -283,7 +281,13 @@ class Crawler:
     def crawl_school(self, client: PoliteClient, adapter: GenericListAdapter, opts: CrawlOptions) -> SchoolReport:
         start = time.monotonic()
         school_id = adapter.school_id
-        rep = SchoolReport(school=school_id)
+        rep = SchoolReport(school=school_id, source={
+            "adapter": adapter.site.adapter,
+            "parser_version": adapter.site.parser_version,
+            "frequency": adapter.site.frequency,
+            "entries": [item.url for item in adapter.site.lists],
+            "min_interval_sec": self.settings.crawl_min_interval_sec,
+        })
         known = KnownDocs(self.store.query("SELECT * FROM documents WHERE school_id = ? ORDER BY id", (school_id,)),
                           adapter)
         discovered = self._list(client, adapter, opts, rep)
@@ -321,7 +325,7 @@ class Crawler:
             for d in fresh:
                 self._register_article(client, adapter, d, known, opts, rep)
             for d, _docs in seen:
-                self._recheck(client, adapter, d, known, rep)
+                self._recheck(client, adapter, d, known, rep, full=opts.mode == "full")
             if opts.mode == "full" and isinstance(adapter, ScnuAdapter):
                 self._scnu_catalog(client, adapter, known, rep)
         rep.requests = client.pages
@@ -348,6 +352,7 @@ class Crawler:
                     rep.failure(res, "list")
                     break
                 items = adapter.parse_list(res.text, res.final_url or url)
+                entry["success_at"] = now_iso()
                 entry["items"] = len(items)
                 rep.list_pages.append(entry)
                 for d in items:
@@ -377,15 +382,7 @@ class Crawler:
     # -- storage --------------------------------------------------------------
 
     def _save(self, school_id: str, name: str, data: bytes, sha: str) -> str:
-        folder = self.cache_dir / school_id
-        folder.mkdir(parents=True, exist_ok=True)
-        path = folder / f"{sha[:12]}_{safe_filename(name)}"
-        if not path.exists():
-            path.write_bytes(data)
-        try:
-            return str(path.relative_to(self.data_dir))
-        except ValueError:
-            return str(path)
+        return cache_file(self.cache_dir / school_id, self.data_dir, name, data, sha)
 
     def _local_file(self, local_path: str | None) -> Path | None:
         if not local_path:
@@ -394,13 +391,10 @@ class Crawler:
         p = p if p.is_absolute() else self.data_dir / p
         return p if p.exists() else None
 
-    def _upsert(self, doc: Document) -> None:
-        with self.store.transaction() as conn:
-            self.store.upsert(conn, "documents", doc)
-
     def _touch(self, doc_id: str, status: str = "active") -> None:
         with self.store.transaction() as conn:
-            conn.execute("UPDATE documents SET last_seen = ?, status = ? WHERE id = ?", (now_iso(), status, doc_id))
+            conn.execute("UPDATE documents SET last_seen = ?, status = ? WHERE id = ? AND status!='superseded'",
+                         (now_iso(), status, doc_id))
 
     # -- non-dry-run steps ----------------------------------------------------
 
@@ -444,19 +438,29 @@ class Crawler:
             last_seen=stamp,
             notes=f"采集登记 {self.run_id}",
         )
-        self._upsert(doc)
+        register_version(self.store, doc)
         known.add(doc.model_dump())
         rep.registered.append({"doc_id": doc.id, "title": title, "url": d.url, "doc_type": doc.doc_type})
         if opts.mode == "full":
             self._attachments(client, adapter, res, doc, known, rep)
 
     def _recheck(
-        self, client: PoliteClient, adapter: GenericListAdapter, d: DiscoveredDoc, known: KnownDocs, rep: SchoolReport
+        self, client: PoliteClient, adapter: GenericListAdapter, d: DiscoveredDoc, known: KnownDocs, rep: SchoolReport,
+        *, full: bool = False,
     ) -> None:
         page = known.page_doc(d.key)
+        if page is None and full:
+            res = client.get(d.url)
+            if not res.ok:
+                rep.failure(res, "article")
+                return
+            article = Document(id=d.key, school_id=adapter.school_id, title=d.title,
+                               page_url=d.url, publish_date=d.publish_date,
+                               intake_year=guess_intake_year(d.title, d.publish_date),
+                               doc_type=guess_doc_type(d.title), contains_personal_data=looks_personal(d.title))
+            self._attachments(client, adapter, res, article, known, rep, recheck=True)
+            return
         if page is None:
-            for doc in known.article_docs(d.key):
-                self._touch(doc["id"])
             rep.unchanged.append({"url": d.url, "doc_ids": [x["id"] for x in known.article_docs(d.key)],
                                   "by": "listed", "note": "只登记了附件，未比对正文"})
             return
@@ -478,7 +482,7 @@ class Crawler:
                 rep.unchanged.append({"url": d.url, "doc_id": page["id"], "by": "text",
                                       "note": "字节不同（计数器、边栏、上一篇 / 下一篇等），正文相同"})
             else:
-                self._new_version(page, res, sha, known, rep)
+                page = self._new_version(page, res, sha, known, rep).model_dump()
         elif res.status in (404, 410):
             self._touch(page["id"], status="removed")
             rep.removed.append({"url": d.url, "doc_id": page["id"], "status": res.status})
@@ -487,19 +491,31 @@ class Crawler:
                 self._touch(page["id"], status="blocked")
             rep.failure(res, "recheck")
 
+        if full and (res.ok or res.not_modified):
+            # A 304 for the HTML says nothing about the bytes at its attachment URLs.
+            if res.not_modified:
+                local = self._local_file(page.get("local_path"))
+                if local is None:
+                    rep.errors.append({"url": d.url, "context": "missing cached article for attachment recheck"})
+                    return
+                res = FetchResult(url=d.url, status=200, content=local.read_bytes())
+            self._attachments(client, adapter, res, Document.model_validate(page), known, rep, recheck=True)
+
     def _new_version(
         self, page: dict[str, Any], res: FetchResult, sha: str, known: KnownDocs, rep: SchoolReport
-    ) -> None:
+    ) -> Document:
         existing = {d["id"] for d in known.docs}
+        root = re.sub(r"(-v[0-9]+)+$", "", page["id"])
         n = 2
-        while f"{page['id']}-v{n}" in existing:
+        while f"{root}-v{n}" in existing:
             n += 1
         stamp = now_iso()
+        name = (page.get("local_path") or page["title"]) if page.get("attachment_url") else "page.html"
         fields = {k: v for k, v in page.items() if k in Document.model_fields}
         doc = Document(**{
             **fields,
-            "id": f"{page['id']}-v{n}",
-            "local_path": self._save(page["school_id"], f"{page['title']}.html", res.content, sha),
+            "id": f"{root}-v{n}",
+            "local_path": self._save(page["school_id"], name, res.content, sha),
             "sha256": sha,
             "bytes": len(res.content),
             "status": "active",
@@ -508,9 +524,11 @@ class Crawler:
             "parent_doc_id": page["id"],
             "notes": f"内容变化，新版本（{self.run_id}）",
         })
-        self._upsert(doc)
+        register_version(self.store, doc)
         known.add(doc.model_dump())
-        rep.changed.append({"url": page.get("page_url"), "doc_id": doc.id, "parent_doc_id": page["id"]})
+        url = page.get("attachment_url") or page.get("page_url")
+        rep.changed.append({"url": url, "doc_id": doc.id, "parent_doc_id": page["id"]})
+        return doc
 
     def _attachments(
         self,
@@ -520,6 +538,7 @@ class Crawler:
         article: Document,
         known: KnownDocs,
         rep: SchoolReport,
+        *, recheck: bool = False,
     ) -> None:
         for att in discover_attachments(res.text, res.final_url or res.url):
             name = redact_text(att.name)
@@ -530,14 +549,28 @@ class Crawler:
                                         **({"doc_id": hit["id"]} if hit else {})})
                 continue
             hit = known.by_attachment.get(normalize_url(att.url))
-            if hit is not None:
+            if hit is not None and not recheck:
                 rep.attachments.append({"name": name, "url": att.url, "status": "known", "doc_id": hit["id"]})
                 continue
-            got = client.get(att.url)
+            got = client.get(att.url, conditional=hit is not None)
+            if hit and (got.not_modified or (got.ok and sha256_bytes(got.content) == hit["sha256"])):
+                self._touch(hit["id"])
+                rep.attachments.append({"name": name, "url": att.url, "status": "known", "doc_id": hit["id"]})
+                continue
             if not got.ok:
+                if hit and got.status in (404, 410):
+                    self._touch(hit["id"], "removed")
+                    rep.removed.append({"url": att.url, "doc_id": hit["id"], "status": got.status})
+                    continue
+                if hit and got.blocked:
+                    self._touch(hit["id"], "blocked")
                 rep.failure(got, "attachment")
                 continue
             sha = sha256_bytes(got.content)
+            if hit:
+                revised = self._new_version(hit, got, sha, known, rep)
+                rep.attachments.append({"name": name, "url": att.url, "status": "changed", "doc_id": revised.id})
+                continue
             dup = known.by_sha.get(sha)
             if dup is not None:
                 rep.attachments.append({"name": name, "url": att.url, "status": "duplicate", "doc_id": dup["id"]})
@@ -561,7 +594,7 @@ class Crawler:
                 last_seen=stamp,
                 notes=f"采集登记（附件）{self.run_id}",
             )
-            self._upsert(doc)
+            register_version(self.store, doc)
             known.add(doc.model_dump())
             rep.attachments.append({"name": name, "url": att.url, "status": "registered", "doc_id": doc.id})
 
@@ -573,8 +606,34 @@ class Crawler:
                     break
                 sha = sha256_bytes(res.content)
                 path = self._save(adapter.school_id, f"scnu_zsml_{college}_p{i}.html", res.content, sha)
-                rep.catalog_pages.append({"college": college, "page": i, "sha256": sha, "local_path": path,
-                                          "known": sha in known.by_sha})
+                item = {"college": college, "page": i, "sha256": sha, "local_path": path,
+                        "known": sha in known.by_sha}
+                rep.catalog_pages.append(item)
+                fields = webforms_state(res.text)
+                year = fields.get(DRP_YEAR, "")
+                if (not re.fullmatch(r"20[0-9]{2}", year) or fields.get(DRP_COLLEGE) != college
+                        or fields.get(DRP_MODE) != "1"):
+                    item["status"] = "unconfirmed_scope"
+                    continue
+                # WebForms uses a single URL for all years, colleges, modes and grid pages.
+                title = f"{year}硕士招生专业目录（目录系统查询结果，院系 {college}，全日制，第 {i} 页）"
+                previous = next((doc for doc in known.docs if doc["title"] == title and
+                                 doc["id"] not in known.parents and doc["doc_type"] == "catalog"), None)
+                if previous:
+                    if previous["sha256"] == sha:
+                        item["doc_id"] = previous["id"]
+                        continue
+                    doc = self._new_version(previous, res, sha, known, rep)
+                else:
+                    stamp = now_iso()
+                    doc = Document(id=f"scnu-zsml-{year}-{college}-{i}", school_id="scnu", title=title,
+                                   college_text=college, intake_year=int(year), doc_type="catalog", format="html",
+                                   local_path=path, page_url=adapter.catalog_url, sha256=sha, bytes=len(res.content),
+                                   first_seen=stamp, last_seen=stamp)
+                    register_version(self.store, doc)
+                    known.add(doc.model_dump())
+                    rep.registered.append({"doc_id": doc.id, "title": title, "url": doc.page_url, "doc_type": "catalog"})
+                item["doc_id"] = doc.id
 
 
 # -- manual import ------------------------------------------------------------
@@ -600,22 +659,22 @@ def import_manual(
         raise ValueError(f"unknown school {school!r}; run scripts/seed_kaoyan.py first")
     data = path.read_bytes()
     sha = sha256_bytes(data)
-    dup = store.query_one("SELECT id FROM documents WHERE sha256 = ?", (sha,))
+    source = normalize_url(url) if url else None
+    latest = store.query(
+        "SELECT id, attachment_url, sha256, contains_personal_data FROM documents WHERE school_id=? "
+        "AND NOT EXISTS (SELECT 1 FROM documents child WHERE child.parent_doc_id=documents.id)", (school,)
+    )
+    parent = next((r for r in latest if source and r["attachment_url"]
+                   and normalize_url(r["attachment_url"]) == source), None)
+    dup = next((r for r in ([parent] if parent else latest) if r["sha256"] == sha), None)
     if dup:
         return {"status": "duplicate", "doc_id": dup["id"], "sha256": sha}
-    folder = s.crawl_cache_path / school / "manual"
-    folder.mkdir(parents=True, exist_ok=True)
-    dest = folder / f"{sha[:12]}_{safe_filename(path.name)}"
-    if not dest.exists():
-        shutil.copyfile(path, dest)
-    try:
-        local = str(dest.relative_to(s.kaoyan_data_path))
-    except ValueError:
-        local = str(dest)
+    local = cache_file(s.crawl_cache_path / school / "manual", s.kaoyan_data_path, path.name, data, sha)
     title = redact_text(title)
     stamp = now_iso()
     doc = Document(
-        id=f"{school}-m{sha[:8]}",
+        id=f"{school}-m{short_hash((parent['id'] if parent else '') + sha, 16)}",
+        parent_doc_id=parent["id"] if parent else None,
         school_id=school,
         title=title,
         publish_date=publish_date,
@@ -627,11 +686,10 @@ def import_manual(
         local_path=local,
         sha256=sha,
         bytes=len(data),
-        contains_personal_data=looks_personal(title) if personal is None else personal,
+        contains_personal_data=bool(personal or looks_personal(title) or (parent and parent["contains_personal_data"])),
         first_seen=stamp,
         last_seen=stamp,
         notes=f"手动导入 {stamp[:10]}",
     )
-    with store.transaction() as conn:
-        store.upsert(conn, "documents", doc)
+    register_version(store, doc)
     return {"status": "registered", "doc_id": doc.id, "sha256": sha, "local_path": local}

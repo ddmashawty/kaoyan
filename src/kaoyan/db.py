@@ -27,14 +27,19 @@ def _row_values(model: BaseModel) -> dict[str, Any]:
 class KaoyanStore:
     """SQLite store for structured kaoyan facts (data/kaoyan.db)."""
 
-    def __init__(self, db_path: Path) -> None:
+    def __init__(self, db_path: Path, *, readonly: bool = False) -> None:
+        self.readonly = readonly
         self.db_path = db_path
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
-        self.init_schema()
+        if not readonly:
+            self.init_schema()
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.db_path, check_same_thread=False)
+        if self.readonly:
+            conn = sqlite3.connect(self.db_path.as_uri() + "?mode=ro", uri=True, check_same_thread=False)
+        else:
+            conn = sqlite3.connect(self.db_path, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
         return conn
@@ -203,6 +208,17 @@ class KaoyanStore:
         return self.query_one("SELECT * FROM v_program_facts WHERE program_id = ?", (program_id,))
 
 
-@lru_cache
+@lru_cache(maxsize=8)
+def _store_for(path: Path, readonly: bool) -> KaoyanStore:
+    return KaoyanStore(path, readonly=readonly)
+
+
 def get_kaoyan_store() -> KaoyanStore:
-    return KaoyanStore(get_settings().kaoyan_db_path)
+    from kaoyan.publication import published_settings
+
+    path = published_settings().kaoyan_db_path
+    return _store_for(path, path != get_settings().kaoyan_db_path)
+
+
+def staging_store() -> KaoyanStore:
+    return _store_for(get_settings().kaoyan_db_path, False)

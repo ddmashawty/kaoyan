@@ -957,6 +957,8 @@ class KaoyanQuery:
         sid = self.school_id(school) if school else None
         out = []
         for doc in sorted(self.docs.values(), key=lambda d: d["id"]):
+            if doc["status"] in {"superseded", "removed"}:
+                continue
             if school and doc["school_id"] != sid:
                 continue
             if doc_type and doc["doc_type"] != doc_type:

@@ -17,7 +17,7 @@ from kaoyan.collect.base import SiteConfig
 from kaoyan.collect.dedupe import host_of
 
 SITES_PATH = Path(__file__).with_name("sites.json")
-_RULE_KEYS = ("adapter", "lists_override", "article_patterns", "skip_url_patterns", "content_selector", "probe")
+_RULE_KEYS = ("parser_version", "frequency", "adapter", "lists_override", "article_patterns", "skip_url_patterns", "content_selector", "probe")
 
 
 def build_sites(sources: dict[str, Any], previous: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -43,6 +43,8 @@ def build_sites(sources: dict[str, Any], previous: dict[str, Any] | None = None)
             "school_id": school["id"],
             "name": school["name"],
             "short": school.get("short", ""),
+            "parser_version": old.get("parser_version"),
+            "frequency": old.get("frequency"),
             "adapter": old.get("adapter", "generic"),
             "domains": list(school.get("official_domains") or []),
             "lists": lists,
@@ -65,7 +67,15 @@ def build_sites(sources: dict[str, Any], previous: dict[str, Any] | None = None)
 
 def load_sites(path: Path = SITES_PATH) -> dict[str, SiteConfig]:
     data = json.loads(path.read_text(encoding="utf-8"))
-    return {s["school_id"]: SiteConfig.from_dict(s) for s in data["sites"]}
+    sites = {}
+    for row in data["sites"]:
+        site = SiteConfig.from_dict(row)
+        if not site.school_id or site.school_id in sites:
+            raise ValueError(f"empty or duplicate source: {site.school_id!r}")
+        if not site.parser_version.strip() or not site.frequency:
+            raise ValueError(f"invalid source metadata: {site.school_id!r}")
+        sites[site.school_id] = site
+    return sites
 
 
 def write_sites(sources_path: Path, path: Path = SITES_PATH) -> dict[str, Any]:

@@ -18,7 +18,8 @@ from kaoyan.api.schemas_kaoyan import (
 from kaoyan.collect.crawler import Crawler, CrawlOptions, create_run, get_run
 from kaoyan.collect.sites import load_sites
 from kaoyan.config import get_settings
-from kaoyan.db import KaoyanStore, get_kaoyan_store
+from kaoyan.db import KaoyanStore, get_kaoyan_store, staging_store
+from kaoyan.publication import published_settings
 from kaoyan.query import KaoyanQuery
 
 router = APIRouter(prefix="/v1", tags=["kaoyan"])
@@ -27,7 +28,7 @@ _YEAR = Query(None, ge=2000, le=2100, description="intake year, e.g. 2026")
 
 
 def kaoyan_query() -> KaoyanQuery:
-    if not get_settings().kaoyan_db_path.exists():
+    if not published_settings(get_settings()).kaoyan_db_path.exists():
         raise http_error(503, "kaoyan_db_missing", "data/kaoyan.db 不存在，请先运行 scripts/seed_kaoyan.py")
     return KaoyanQuery(get_kaoyan_store())
 
@@ -135,14 +136,15 @@ def start_crawl(
             school_ids.append(sid)
     opts = CrawlOptions(schools=school_ids, mode=req.mode, dry_run=req.dry_run,
                         max_pages=req.max_pages, list_pages=req.list_pages)
-    run_id = create_run(q.store, opts)
-    background_tasks.add_task(runner, q.store, opts, run_id)
-    return CrawlRunResponse(**get_run(q.store, run_id))  # type: ignore[arg-type]
+    staging = staging_store() if q.store.readonly else q.store
+    run_id = create_run(staging, opts)
+    background_tasks.add_task(runner, staging, opts, run_id)
+    return CrawlRunResponse(**get_run(staging_store() if q.store.readonly else q.store, run_id))  # type: ignore[arg-type]
 
 
 @router.get("/crawl/{run_id}", response_model=CrawlRunResponse)
 def crawl_status(run_id: str, q: KaoyanQueryDep) -> CrawlRunResponse:
-    run = get_run(q.store, run_id)
+    run = get_run(staging_store() if q.store.readonly else q.store, run_id)
     if run is None:
         raise http_error(404, "crawl_run_not_found", f"采集任务不存在: {run_id}")
     return CrawlRunResponse(**run)

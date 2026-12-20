@@ -44,3 +44,6 @@ data/raw/
 .vscode/
 .DS_Store
 *:Zone.Identifier
+
+# Reviewed SQL/index snapshots and local approval log
+*.releases/
